@@ -1,0 +1,163 @@
+export type PaymentMethod = 'CASH' | 'INSTAPAY' | 'VODAFONE_CASH';
+export type OwnershipType = 'ACADEMY_DIRECT' | 'COACH_AFFILIATED';
+export type SubscriptionStatus = 'ACTIVE' | 'FROZEN' | 'EXPIRED' | 'COMPLETED' | 'CANCELLED';
+export type BookingStatus = 'NEW' | 'CONTACTED' | 'SCHEDULED' | 'CONVERTED' | 'CANCELLED';
+export type Discipline =
+  | 'KIDS'
+  | 'MMA'
+  | 'KICKBOXING'
+  | 'BOXING'
+  | 'JIU_JITSU'
+  | 'LADIES'
+  | 'WRESTLING'
+  | 'PRIVATE';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  fullNameAr?: string | null;
+  role: {
+    id: string;
+    key: string;
+    systemKey: 'SUPER_ADMIN' | 'RECEPTIONIST' | 'COACH' | 'MEDIA' | 'CUSTOM';
+    nameEn: string;
+    nameAr: string;
+  };
+  permissions: string[];
+  coachId?: string | null;
+  coach?: {
+    id: string;
+    nameEn: string;
+    nameAr: string;
+    discipline: Discipline;
+  } | null;
+}
+
+export type CoachCompensationType = 'COMMISSION' | 'SALARY' | 'BOTH';
+
+export interface Coach {
+  id: string;
+  slug: string;
+  nameEn: string;
+  nameAr: string;
+  phone?: string;
+  discipline: Discipline;
+  compensationType: CoachCompensationType;
+  commissionPercent: number | string;
+  monthlySalary: number | string;
+  isActive: boolean;
+  showOnWebsite: boolean;
+  websiteOrder: number;
+  isFounder: boolean;
+  websiteTitleEn: string;
+  websiteTitleAr: string;
+  bioEn?: string;
+  bioAr?: string;
+  imageUrl?: string;
+  _count?: { trainees: number; subscriptions: number };
+}
+
+export interface Program {
+  id: string;
+  slug: string;
+  discipline: Discipline;
+  priority: number;
+  isPublished: boolean;
+  nameEn: string;
+  nameAr: string;
+  eyebrowEn: string;
+  eyebrowAr: string;
+  taglineEn: string;
+  taglineAr: string;
+  shortDescriptionEn: string;
+  shortDescriptionAr: string;
+  fullDescriptionEn: string;
+  fullDescriptionAr: string;
+  imageUrl?: string;
+  ageOrFocusEn?: string;
+  ageOrFocusAr?: string;
+  intensityEn?: string;
+  intensityAr?: string;
+  leadCoachId?: string;
+  leadCoachLabelEn?: string;
+  leadCoachLabelAr?: string;
+  leadCoach?: { id: string; nameEn: string; nameAr: string } | null;
+}
+
+export interface Package {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  programId?: string;
+  sessionCount: number;
+  durationDays: number;
+  priceEgp: number | string;
+  isActive: boolean;
+}
+
+export interface Subscription {
+  id: string;
+  traineeId: string;
+  ownershipType: OwnershipType;
+  coachId?: string | null;
+  coach?: { id: string; nameEn: string; nameAr: string } | null;
+  commissionPercent: number | string;
+  totalSessions: number;
+  remainingSessions: number;
+  startDate: string;
+  expiresAt: string;
+  frozenDaysTotal: number;
+  status: SubscriptionStatus;
+  packagePrice: number | string;
+  discountAmount: number | string;
+  netTotal: number | string;
+  totalPaid: number | string;
+  remainingBalance: number | string;
+  package?: { nameEn: string; nameAr: string } | null;
+}
+
+export interface Trainee {
+  id: string;
+  code: string;
+  fullName: string;
+  phone: string;
+  whatsappPhone?: string;
+  discipline: Discipline;
+  ownershipType: OwnershipType;
+  coachId?: string | null;
+  coach?: { id: string; nameEn: string; nameAr: string } | null;
+  notes?: string;
+  isActive: boolean;
+  subscriptions?: Subscription[];
+}
+
+export interface OwnerDashboardData {
+  todayRevenue: number;
+  todayByMethod: Record<PaymentMethod, number>;
+  monthlyRevenue: number;
+  monthlyNetProfit: number;
+  activeTrainees: number;
+  expiringSoonCount: number;
+  newBookingsCount: number;
+  topCoachesToday: Array<{
+    coachId: string;
+    coachNameAr: string;
+    totalCollected: number;
+    coachShare: number;
+    academyShare: number;
+    paymentsCount: number;
+  }>;
+}
+
+export interface BookingRequest {
+  id: string;
+  athleteName: string;
+  phone: string;
+  programId?: string | null;
+  programLabel: string;
+  mode: 'TRIAL' | 'PRIVATE';
+  notes?: string;
+  status: BookingStatus;
+  createdAt: string;
+}

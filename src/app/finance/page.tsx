@@ -1,0 +1,319 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Calendar, Plus } from 'lucide-react';
+import { DashboardShell } from '@/components/dashboard-shell';
+import {
+  Button,
+  Card,
+  Field,
+  Input,
+  ListSkeleton,
+  Modal,
+  Select,
+  StatCard,
+} from '@/components/ui';
+import { apiClient } from '@/lib/api-client';
+import { formatDateAr, formatEgp, PAYMENT_METHOD_LABELS } from '@/lib/formatters';
+import type { PaymentMethod } from '@/types/domain';
+
+type Preset = 'today' | 'week' | 'month' | 'custom';
+
+function toIsoDate(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
+
+export default function FinancePage() {
+  const qc = useQueryClient();
+  const [preset, setPreset] = useState<Preset>('today');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [expModalOpen, setExpModalOpen] = useState(false);
+
+  useEffect(() => {
+    const today = toIsoDate(new Date());
+    setFromDate(today);
+    setToDate(today);
+  }, []);
+
+  const applyPreset = (p: Preset) => {
+    setPreset(p);
+    const now = new Date();
+    const today = toIsoDate(now);
+    if (p === 'today') {
+      setFromDate(today);
+      setToDate(today);
+    } else if (p === 'week') {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 6);
+      setFromDate(toIsoDate(start));
+      setToDate(today);
+    } else if (p === 'month') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      setFromDate(toIsoDate(start));
+      setToDate(today);
+    }
+  };
+
+  const [expTitle, setExpTitle] = useState('');
+  const [expCategory, setExpCategory] = useState('SUPPLIES');
+  const [expAmount, setExpAmount] = useState(0);
+  const [expMethod, setExpMethod] = useState<PaymentMethod>('CASH');
+
+  const { data: daily, isLoading: dailyLoading } = useQuery({
+    queryKey: ['closing-daily', fromDate, toDate],
+    queryFn: async () => {
+      const { data } = await apiClient.get('/closings/daily', {
+        params: { from: fromDate, to: toDate },
+      });
+      return data;
+    },
+    enabled: Boolean(fromDate && toDate),
+  });
+
+  const { data: monthly, isLoading: monthlyLoading } = useQuery({
+    queryKey: ['closing-monthly'],
+    queryFn: async () => {
+      const { data } = await apiClient.get('/closings/monthly');
+      return data;
+    },
+  });
+
+  const { data: expenses = [], isLoading: expLoading } = useQuery({
+    queryKey: ['expenses'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<
+        Array<{
+          id: string;
+          title: string;
+          category: string;
+          amount: string;
+          paymentMethod: PaymentMethod;
+          incurredAt: string;
+        }>
+      >('/expenses');
+      return data;
+    },
+  });
+
+  const addExpense = useMutation({
+    mutationFn: async () => {
+      await apiClient.post('/expenses', {
+        title: expTitle,
+        category: expCategory,
+        amount: Number(expAmount),
+        paymentMethod: expMethod,
+      });
+    },
+    onSuccess: () => {
+      setExpModalOpen(false);
+      setExpTitle('');
+      setExpAmount(0);
+      qc.invalidateQueries({ queryKey: ['expenses'] });
+      qc.invalidateQueries({ queryKey: ['closing-daily'] });
+      qc.invalidateQueries({ queryKey: ['closing-monthly'] });
+    },
+  });
+
+  return (
+    <DashboardShell
+      title="التقفيل اليومي والشهري والمصروفات"
+      subtitle="مطابقة الخزينة (كاش / إنستا باي / فودافون كاش) وصافي الربح الحقيقي"
+      actions={
+        <Button onClick={() => setExpModalOpen(true)}>
+          <Plus className="h-4 w-4" />
+          <span>تسجيل مصروف</span>
+        </Button>
+      }
+    >
+      {/* Enhanced Date Range Filter Bar */}
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-400 ml-1">
+            <Calendar className="h-4 w-4 text-red-500" />
+            <span>تصفية الفترة:</span>
+          </span>
+          {(
+            [
+              ['today', 'اليوم'],
+              ['week', 'آخر 7 أيام'],
+              ['month', 'هذا الشهر'],
+              ['custom', 'فترة مخصصة'],
+            ] as const
+          ).map(([key, label]) => (
+            <Button
+              key={key}
+              size="sm"
+              variant={preset === key ? 'primary' : 'secondary'}
+              onClick={() => applyPreset(key)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-zinc-400">من:</span>
+            <Input
+              type="date"
+              className="w-36 py-1.5 text-xs"
+              value={fromDate}
+              onChange={(e) => {
+                setPreset('custom');
+                setFromDate(e.target.value);
+              }}
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-zinc-400">إلى:</span>
+            <Input
+              type="date"
+              className="w-36 py-1.5 text-xs"
+              value={toDate}
+              onChange={(e) => {
+                setPreset('custom');
+                setToDate(e.target.value);
+              }}
+            />
+          </div>
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="إجمالي تحصيل الفترة"
+          value={formatEgp(daily?.totalCollected ?? 0)}
+          loading={dailyLoading}
+        />
+        <StatCard
+          label="صافي الكاش بالدرج"
+          value={formatEgp(daily?.netDrawerCash ?? 0)}
+          loading={dailyLoading}
+        />
+        <StatCard
+          label="تحصيل الشهر الإجمالي"
+          value={formatEgp(monthly?.grossRevenue ?? 0)}
+          loading={monthlyLoading}
+        />
+        <StatCard
+          label="صافي ربح الشهر"
+          value={formatEgp(monthly?.trueNetProfit ?? 0)}
+          sub={`عمولات المدربين: ${formatEgp(monthly?.totalCoachCommissions ?? 0)}`}
+          loading={monthlyLoading}
+        />
+      </div>
+
+      <Card className="space-y-3">
+        <h2 className="font-bold text-white">تقفيل الفترة حسب وسيلة الدفع</h2>
+        {dailyLoading ? (
+          <ListSkeleton count={3} />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(['CASH', 'INSTAPAY', 'VODAFONE_CASH'] as const).map((m) => (
+              <div
+                key={m}
+                className="flex justify-between items-center rounded-xl bg-zinc-950 border border-zinc-800 px-4 py-3 text-sm"
+              >
+                <span className="text-zinc-300">{PAYMENT_METHOD_LABELS[m]}</span>
+                <span className="font-bold text-white">
+                  {formatEgp(daily?.byMethod?.[m] ?? 0)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card className="space-y-3">
+        <h2 className="font-bold text-white">سجل المصروفات الأخيرة</h2>
+        {expLoading ? (
+          <ListSkeleton count={4} />
+        ) : expenses.length === 0 ? (
+          <p className="text-sm text-zinc-400 py-6 text-center">
+            لا توجد مصروفات مسجلة.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {expenses.map((e) => (
+              <div
+                key={e.id}
+                className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm"
+              >
+                <div>
+                  <span className="font-medium text-white">{e.title}</span>
+                  <span className="mr-2 text-xs text-zinc-400">
+                    ({e.category} • {formatDateAr(e.incurredAt)})
+                  </span>
+                </div>
+                <span className="font-bold text-rose-400">
+                  -{formatEgp(e.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Modal
+        open={expModalOpen}
+        onClose={() => setExpModalOpen(false)}
+        title="تسجيل مصروف تشغيلي"
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-3">
+          <Field label="بيان المصروف">
+            <Input
+              placeholder="مثال: أدوات نظافة وتعقيم"
+              value={expTitle}
+              onChange={(e) => setExpTitle(e.target.value)}
+            />
+          </Field>
+          <Field label="المبلغ (ج.م)">
+            <Input
+              type="number"
+              value={expAmount || ''}
+              onChange={(e) => setExpAmount(Number(e.target.value))}
+            />
+          </Field>
+          <Field label="التصنيف">
+            <Select
+              value={expCategory}
+              onChange={(e) => setExpCategory(e.target.value)}
+            >
+              <option value="RENT">إيجار</option>
+              <option value="UTILITIES">كهرباء ومياه</option>
+              <option value="CLEANING">نظافة</option>
+              <option value="SUPPLIES">مستلزمات</option>
+              <option value="MAINTENANCE">صيانة</option>
+              <option value="MARKETING">تسويق</option>
+              <option value="OTHER">أخرى</option>
+            </Select>
+          </Field>
+          <Field label="وسيلة الدفع">
+            <Select
+              value={expMethod}
+              onChange={(e) => setExpMethod(e.target.value as PaymentMethod)}
+            >
+              <option value="CASH">كاش</option>
+              <option value="INSTAPAY">إنستا باي</option>
+              <option value="VODAFONE_CASH">فودافون كاش</option>
+            </Select>
+          </Field>
+        </div>
+        <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+          <Button variant="ghost" onClick={() => setExpModalOpen(false)}>
+            إلغاء
+          </Button>
+          <Button
+            onClick={() => addExpense.mutate()}
+            disabled={!expTitle || expAmount <= 0 || addExpense.isPending}
+          >
+            {addExpense.isPending ? 'جاري التسجيل...' : 'تسجيل المصروف'}
+          </Button>
+        </div>
+      </Modal>
+    </DashboardShell>
+  );
+}
