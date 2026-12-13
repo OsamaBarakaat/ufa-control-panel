@@ -148,11 +148,19 @@ export function DashboardShell({
     <div className="flex h-full flex-col justify-between p-4">
       <div className="space-y-6">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
-          <div>
-            <p className="text-lg font-extrabold tracking-tight text-white">
-              UFA <span className="text-red-500">ACADEMY</span>
-            </p>
-            <p className="text-xs text-zinc-400">لوحة التحكم والإدارة</p>
+          <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/ufa-logo.png"
+              alt="UFA Academy"
+              className="h-10 w-10 object-contain shrink-0"
+            />
+            <div>
+              <p className="text-base font-extrabold tracking-tight text-white">
+                UFA <span className="text-orange-500">ACADEMY</span>
+              </p>
+              <p className="text-[11px] text-zinc-400">لوحة التحكم والإدارة</p>
+            </div>
           </div>
           <button
             className="lg:hidden text-zinc-400 hover:text-white"
@@ -176,7 +184,7 @@ export function DashboardShell({
                 className={cn(
                   'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition',
                   active
-                    ? 'bg-red-600 text-white shadow-sm'
+                    ? 'bg-orange-500 text-zinc-950 font-bold shadow-sm'
                     : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100',
                 )}
               >
@@ -189,11 +197,11 @@ export function DashboardShell({
       </div>
 
       <div className="border-t border-zinc-800 pt-4 space-y-3">
-        <div className="rounded-lg bg-zinc-900 p-3">
+        <div className="rounded-lg bg-zinc-900 p-3 border border-zinc-800">
           <p className="text-sm font-semibold text-white">
             {user.fullNameAr || user.fullName}
           </p>
-          <p className="text-xs text-red-400">{user.role.nameAr}</p>
+          <p className="text-xs text-orange-400">{user.role.nameAr}</p>
         </div>
         <button
           onClick={logout}

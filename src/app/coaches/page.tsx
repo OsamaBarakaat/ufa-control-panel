@@ -2,7 +2,18 @@
 
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Edit2, FileText, Plus, Printer, User } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Edit2,
+  FileText,
+  Lock,
+  Plus,
+  Power,
+  Printer,
+  Trash2,
+  User,
+} from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
 import { ImageUploadField } from '@/components/image-upload';
 import {
@@ -10,11 +21,13 @@ import {
   Button,
   Card,
   CardGridSkeleton,
+  ConfirmModal,
   Field,
   Input,
   Modal,
   Select,
   TableSkeleton,
+  Textarea,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { DISCIPLINE_LABELS, formatDateAr, formatEgp } from '@/lib/formatters';
@@ -59,6 +72,10 @@ export default function CoachesPage() {
   const qc = useQueryClient();
   const [selectedCoachId, setSelectedCoachId] = useState<string | null>(null);
   const [modalCoach, setModalCoach] = useState<Partial<Coach> | null>(null);
+  const [toggleTarget, setToggleTarget] = useState<Coach | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Coach | null>(null);
+  const [deleteMode, setDeleteMode] = useState<'transfer_coach' | 'transfer_agamy' | 'unassigned'>('transfer_agamy');
+  const [transferCoachId, setTransferCoachId] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
 
@@ -107,6 +124,8 @@ export default function CoachesPage() {
           modalCoach.websiteTitleEn ||
           `${DISCIPLINE_LABELS[modalCoach.discipline ?? 'MMA']} Coach`,
         imageUrl: modalCoach.imageUrl,
+        videoUrl: modalCoach.videoUrl,
+        galleryJson: modalCoach.galleryJson,
         phone: modalCoach.phone,
       };
       if (modalCoach.id) {
@@ -138,6 +157,38 @@ export default function CoachesPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['coach-settlement', selectedCoachId] });
+    },
+  });
+
+  const toggleActiveMutation = useMutation({
+    mutationFn: async (coach: Coach) => {
+      await apiClient.patch(`/coaches/${coach.id}/toggle-active`, {
+        isActive: !coach.isActive,
+      });
+    },
+    onSuccess: () => {
+      setToggleTarget(null);
+      qc.invalidateQueries({ queryKey: ['coaches'] });
+    },
+  });
+
+  const deleteCoachMutation = useMutation({
+    mutationFn: async () => {
+      if (!deleteTarget) return;
+      await apiClient.delete(`/coaches/${deleteTarget.id}`, {
+        params: {
+          mode: deleteMode,
+          ...(deleteMode === 'transfer_coach' && transferCoachId
+            ? { targetCoachId: transferCoachId }
+            : {}),
+        },
+      });
+    },
+    onSuccess: () => {
+      setDeleteTarget(null);
+      setTransferCoachId('');
+      qc.invalidateQueries({ queryKey: ['coaches'] });
+      qc.invalidateQueries({ queryKey: ['trainees'] });
     },
   });
 
@@ -185,7 +236,8 @@ export default function CoachesPage() {
                     </div>
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/30 to-transparent" />
-                  <div className="absolute top-3 left-3 flex gap-1.5">
+                  <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                    {!c.isActive ? <Badge tone="danger">حساب موقوف</Badge> : null}
                     {c.compensationType === 'SALARY' ? (
                       <Badge tone="warning">
                         مرتب {formatEgp(c.monthlySalary)}
@@ -211,11 +263,11 @@ export default function CoachesPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-zinc-800/80 bg-zinc-950/40">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-zinc-800/80 bg-zinc-950/40">
                 <span className="text-xs text-zinc-400">
-                  الاشتراكات: {c._count?.subscriptions ?? 0}
+                  المتدربين: {c._count?.trainees ?? 0} • الاشتراكات: {c._count?.subscriptions ?? 0}
                 </span>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   <Button
                     size="sm"
                     variant="outline"
@@ -232,6 +284,28 @@ export default function CoachesPage() {
                     <FileText className="h-3.5 w-3.5" />
                     <span>التسوية</span>
                   </Button>
+                  <Button
+                    size="sm"
+                    variant={c.isActive ? 'outline' : 'primary'}
+                    onClick={() => setToggleTarget(c)}
+                    title={c.isActive ? 'إيقاف الحساب' : 'تفعيل الحساب'}
+                  >
+                    {c.isActive ? <Lock className="h-3.5 w-3.5" /> : <Power className="h-3.5 w-3.5" />}
+                  </Button>
+                  {!c.isFounder ? (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => {
+                        setDeleteTarget(c);
+                        setDeleteMode('transfer_agamy');
+                        setTransferCoachId('');
+                      }}
+                      title="حذف المدرب"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             </Card>
@@ -471,6 +545,36 @@ export default function CoachesPage() {
                   }
                 />
               </Field>
+              <Field label="رابط فيديو التدريب (لصفحة الكابتن على الموقع)" className="md:col-span-2">
+                <Input
+                  dir="ltr"
+                  placeholder="/videos/intro1.mp4 أو رابط فيديو"
+                  value={modalCoach.videoUrl ?? ''}
+                  onChange={(e) =>
+                    setModalCoach({
+                      ...modalCoach,
+                      videoUrl: e.target.value,
+                    })
+                  }
+                />
+              </Field>
+              <Field label="صور الكابتن الإضافية (رابط في كل سطر)" className="md:col-span-2">
+                <Textarea
+                  dir="ltr"
+                  rows={3}
+                  placeholder="/images/c-fatma.webp&#10;/images/c-fatma2.jpg"
+                  value={(modalCoach.galleryJson ?? []).join('\n')}
+                  onChange={(e) =>
+                    setModalCoach({
+                      ...modalCoach,
+                      galleryJson: e.target.value
+                        .split('\n')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                />
+              </Field>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
               <Button variant="ghost" onClick={() => setModalCoach(null)}>
@@ -483,6 +587,129 @@ export default function CoachesPage() {
                 }
               >
                 {saveCoach.isPending ? 'جاري الحفظ...' : 'حفظ المدرب'}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* Disable / Enable Coach Confirmation Modal */}
+      <ConfirmModal
+        open={Boolean(toggleTarget)}
+        onClose={() => setToggleTarget(null)}
+        onConfirm={() => toggleTarget && toggleActiveMutation.mutate(toggleTarget)}
+        loading={toggleActiveMutation.isPending}
+        title={toggleTarget?.isActive ? 'تأكيد إيقاف حساب المدرب' : 'تأكيد تفعيل حساب المدرب'}
+        confirmLabel={toggleTarget?.isActive ? 'إيقاف الحساب' : 'تفعيل الحساب'}
+        message={
+          toggleTarget?.isActive
+            ? `هل أنت متأكد من إيقاف حساب ${toggleTarget.nameAr}؟ سيتم منع دخوله للوحة التحكم وإخفاؤه من الموقع مؤقتاً مع بقاء بياناته واشتراكاته.`
+            : `هل تريد إعادة تفعيل حساب ${toggleTarget?.nameAr}؟`
+        }
+      />
+
+      {/* Delete Coach & Trainee Reassignment Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={`حذف المدرب: ${deleteTarget?.nameAr ?? ''}`}
+        subtitle="تنبيه السوبر أدمن — إدارة المتدربين والحصص المتبقية قبل الحذف النهائي"
+        maxWidth="max-w-xl"
+      >
+        {deleteTarget ? (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-amber-700/70 bg-amber-950/40 p-3.5 text-amber-200">
+              <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-sm">
+                <p className="font-bold">
+                  تنبيه: هذا المدرب مرتبط بـ ({deleteTarget._count?.trainees ?? 0}) متدرب و ({deleteTarget._count?.subscriptions ?? 0}) اشتراك.
+                </p>
+                <p className="text-xs text-amber-200/80">
+                  الحذف نهائي ولا يمكن التراجع عنه. اختر كيف سيتم توجيه المتدربين وحصصهم المتبقية:
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <label className="flex items-start gap-3 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 cursor-pointer hover:border-orange-500/60">
+                <input
+                  type="radio"
+                  name="deleteMode"
+                  checked={deleteMode === 'transfer_agamy'}
+                  onChange={() => setDeleteMode('transfer_agamy')}
+                  className="mt-1 accent-orange-500"
+                />
+                <div>
+                  <p className="text-sm font-semibold text-white">تحويل المتدربين والحصص لكابتن عجمي</p>
+                  <p className="text-xs text-zinc-400">
+                    يتم نقل كل المتدربين والاشتراكات النشطة تحت إشراف كابتن عجمي مباشرة بنفس رصيد الحصص المتبقي.
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 cursor-pointer hover:border-orange-500/60">
+                <input
+                  type="radio"
+                  name="deleteMode"
+                  checked={deleteMode === 'transfer_coach'}
+                  onChange={() => setDeleteMode('transfer_coach')}
+                  className="mt-1 accent-orange-500"
+                />
+                <div className="flex-1 space-y-2">
+                  <div>
+                    <p className="text-sm font-semibold text-white">تحويل المتدربين لمدرب جديد</p>
+                    <p className="text-xs text-zinc-400">
+                      نقل المتدربين واشتراكاتهم لمدرب آخر في الأكاديمية لاستكمال حصصهم.
+                    </p>
+                  </div>
+                  {deleteMode === 'transfer_coach' ? (
+                    <Select
+                      value={transferCoachId}
+                      onChange={(e) => setTransferCoachId(e.target.value)}
+                    >
+                      <option value="">اختر المدرب البديل...</option>
+                      {coaches
+                        .filter((c) => c.id !== deleteTarget.id && c.isActive)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.nameAr} ({DISCIPLINE_LABELS[c.discipline]})
+                          </option>
+                        ))}
+                    </Select>
+                  ) : null}
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 cursor-pointer hover:border-orange-500/60">
+                <input
+                  type="radio"
+                  name="deleteMode"
+                  checked={deleteMode === 'unassigned'}
+                  onChange={() => setDeleteMode('unassigned')}
+                  className="mt-1 accent-orange-500"
+                />
+                <div>
+                  <p className="text-sm font-semibold text-white">تركهم بدون مدرب (تحت إشراف الأكاديمية العام)</p>
+                  <p className="text-xs text-zinc-400">
+                    تظل حصصهم سارية بالكامل على باقات الأكاديمية ويمكن تسجيل حضورهم في أي حصة وتعيين مدرب لهم لاحقاً.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
+              <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+                إلغاء
+              </Button>
+              <Button
+                variant="danger"
+                disabled={
+                  deleteCoachMutation.isPending ||
+                  (deleteMode === 'transfer_coach' && !transferCoachId)
+                }
+                onClick={() => deleteCoachMutation.mutate()}
+              >
+                {deleteCoachMutation.isPending ? 'جاري الحذف والتحويل...' : 'تأكيد الحذف النهائي'}
               </Button>
             </div>
           </div>

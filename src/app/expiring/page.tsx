@@ -1,12 +1,12 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { MessageCircle } from 'lucide-react';
+import { CheckSquare, MessageCircle, Send, Square, Users } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
-import { Badge, Button, Card, ListSkeleton } from '@/components/ui';
+import { Badge, Button, Card, Field, Input, ListSkeleton, Textarea } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
-import { buildWhatsAppReminderUrl, formatDateAr } from '@/lib/formatters';
+import { formatDateAr } from '@/lib/formatters';
 
 interface ExpiringSub {
   id: string;
@@ -22,8 +22,32 @@ interface ExpiringSub {
   coach?: { nameAr: string } | null;
 }
 
+interface TraineeRow {
+  id: string;
+  code: string;
+  fullName: string;
+  phone: string;
+  whatsappPhone?: string;
+  coach?: { nameAr: string } | null;
+}
+
+function buildCustomWaUrl(phone: string, message: string) {
+  let clean = phone.replace(/[^\d]/g, '');
+  if (clean.startsWith('0')) clean = `2${clean}`;
+  if (!clean.startsWith('20') && clean.length === 10) clean = `20${clean}`;
+  return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+}
+
 export default function ExpiringPage() {
-  const { data: items = [], isLoading } = useQuery({
+  const [mode, setMode] = useState<'expiring' | 'all'>('expiring');
+  const [search, setSearch] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [template, setTemplate] = useState(
+    'أهلاً كابتن {name} 🥊، نذكركم من أكاديمية UFA بتجديد الاشتراك أو سداد المستحقات المتبقية للاستمرار في التمرين بدون توقف.',
+  );
+  const [queueIndex, setQueueIndex] = useState<number | null>(null);
+
+  const { data: expiringItems = [], isLoading: expiringLoading } = useQuery({
     queryKey: ['expiring-soon'],
     queryFn: async () => {
       const { data } = await apiClient.get<ExpiringSub[]>(
@@ -33,53 +57,256 @@ export default function ExpiringPage() {
     },
   });
 
+  const { data: allTrainees = [], isLoading: allLoading } = useQuery({
+    queryKey: ['trainees-for-whatsapp'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<TraineeRow[]>('/trainees');
+      return data;
+    },
+    enabled: mode === 'all',
+  });
+
+  const normalizedList = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (mode === 'expiring') {
+      return expiringItems
+        .map((sub) => ({
+          id: sub.id,
+          name: sub.trainee.fullName,
+          phone: sub.trainee.whatsappPhone || sub.trainee.phone,
+          coachName: sub.coach?.nameAr,
+          badge1: `متبقي ${sub.remainingSessions} حصص`,
+          badge2: `ينتهي ${formatDateAr(sub.expiresAt)}`,
+        }))
+        .filter(
+          (x) =>
+            !q ||
+            x.name.toLowerCase().includes(q) ||
+            x.phone.includes(q),
+        );
+    }
+    return allTrainees
+      .map((t) => ({
+        id: t.id,
+        name: t.fullName,
+        phone: t.whatsappPhone || t.phone,
+        coachName: t.coach?.nameAr,
+        badge1: t.code,
+        badge2: '',
+      }))
+      .filter(
+        (x) =>
+          !q ||
+          x.name.toLowerCase().includes(q) ||
+          x.phone.includes(q),
+      );
+  }, [mode, expiringItems, allTrainees, search]);
+
+  const selectedRecipients = useMemo(
+    () => normalizedList.filter((r) => selectedIds.includes(r.id)),
+    [normalizedList, selectedIds],
+  );
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const selectAllVisible = () => {
+    setSelectedIds(normalizedList.map((r) => r.id));
+  };
+
+  const selectTopTen = () => {
+    setSelectedIds(normalizedList.slice(0, 10).map((r) => r.id));
+  };
+
+  const clearSelection = () => {
+    setSelectedIds([]);
+    setQueueIndex(null);
+  };
+
+  const startQueue = () => {
+    if (selectedRecipients.length === 0) return;
+    setQueueIndex(0);
+  };
+
+  const sendCurrentAndAdvance = () => {
+    if (queueIndex === null) return;
+    const recipient = selectedRecipients[queueIndex];
+    if (!recipient) {
+      setQueueIndex(null);
+      return;
+    }
+    const text = template.replaceAll('{name}', recipient.name);
+    window.open(buildCustomWaUrl(recipient.phone, text), '_blank', 'noopener,noreferrer');
+    if (queueIndex + 1 < selectedRecipients.length) {
+      setQueueIndex(queueIndex + 1);
+    } else {
+      setQueueIndex(null);
+    }
+  };
+
+  const isLoading = mode === 'expiring' ? expiringLoading : allLoading;
+
   return (
     <DashboardShell
-      title="اشتراكات قاربت على الانتهاء"
-      subtitle="المتدربون المتبقي لهم 3 أيام أو أقل أو حصتان أو أقل — مع تذكير واتساب مجاني بضغطة زر"
+      title="تذكيرات الواتساب والحملات الجماعية"
+      subtitle="إرسال تذكير لمجموعة متأخرين (مثلاً 10 أرقام) أو إرسال رسالة لكل المتدربين عبر طابور واتساب السريع"
+      actions={
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant={mode === 'expiring' ? 'primary' : 'outline'}
+            onClick={() => {
+              setMode('expiring');
+              clearSelection();
+            }}
+          >
+            قرب الانتهاء / المتأخرون ({expiringItems.length})
+          </Button>
+          <Button
+            variant={mode === 'all' ? 'primary' : 'outline'}
+            onClick={() => {
+              setMode('all');
+              clearSelection();
+            }}
+          >
+            <Users className="h-4 w-4" />
+            <span>جميع المتدربين</span>
+          </Button>
+        </div>
+      }
     >
+      {/* Bulk Message Composer & Queue Controls */}
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-bold text-white">نص رسالة الواتساب</h2>
+            <p className="text-xs text-zinc-400">
+              استخدم <code className="text-orange-400">{'{name}'}</code> لإدراج اسم المتدرب تلقائياً.
+              (ملاحظة: الإرسال الصامت بضغطة واحدة لـ 100+ رقم يتطلب WhatsApp Business Cloud API مدفوع، لذلك وفرنا طابور الإرسال السريع المجاني بدون حظر).
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={selectTopTen}>
+              تحديد أول 10
+            </Button>
+            <Button size="sm" variant="outline" onClick={selectAllVisible}>
+              تحديد الكل ({normalizedList.length})
+            </Button>
+            <Button size="sm" variant="ghost" onClick={clearSelection}>
+              إلغاء التحديد
+            </Button>
+          </div>
+        </div>
+
+        <Field label="الرسالة المخصصة">
+          <Textarea
+            rows={3}
+            value={template}
+            onChange={(e) => setTemplate(e.target.value)}
+          />
+        </Field>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Input
+            placeholder="بحث بالاسم أو رقم التليفون..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="max-w-xs"
+          />
+
+          <Button
+            onClick={startQueue}
+            disabled={selectedRecipients.length === 0}
+            className="bg-emerald-600 hover:bg-emerald-500 text-white"
+          >
+            <Send className="h-4 w-4" />
+            <span>بدء الإرسال للمحددين ({selectedRecipients.length})</span>
+          </Button>
+        </div>
+
+        {queueIndex !== null && selectedRecipients[queueIndex] ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-700 bg-emerald-950/40 p-4">
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-emerald-400">
+                طابور الإرسال: {queueIndex + 1} من {selectedRecipients.length}
+              </p>
+              <p className="text-sm font-bold text-white">
+                التالي: {selectedRecipients[queueIndex].name} ({selectedRecipients[queueIndex].phone})
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => setQueueIndex(null)}>
+                إيقاف
+              </Button>
+              <Button
+                onClick={sendCurrentAndAdvance}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>
+                  {queueIndex + 1 < selectedRecipients.length
+                    ? 'فتح واتساب والانتقال للتالي'
+                    : 'فتح واتساب (الأخير)'}
+                </span>
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Card>
+
+      {/* Recipients List */}
       <Card className="space-y-3">
         {isLoading ? (
           <ListSkeleton count={4} />
-        ) : items.length === 0 ? (
+        ) : normalizedList.length === 0 ? (
           <p className="text-sm text-zinc-400 text-center py-6">
-            لا توجد اشتراكات قاربت على الانتهاء حالياً.
+            لا توجد بيانات مطابقة حالياً.
           </p>
         ) : (
-          items.map((sub) => {
-            const waUrl = buildWhatsAppReminderUrl({
-              phone: sub.trainee.whatsappPhone || sub.trainee.phone,
-              traineeName: sub.trainee.fullName,
-              remainingSessions: sub.remainingSessions,
-              expiresAt: sub.expiresAt,
-            });
+          normalizedList.map((item) => {
+            const checked = selectedIds.includes(item.id);
+            const waUrl = buildCustomWaUrl(
+              item.phone,
+              template.replaceAll('{name}', item.name),
+            );
             return (
               <div
-                key={sub.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-4"
+                key={item.id}
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 transition ${
+                  checked
+                    ? 'border-orange-500/70 bg-orange-950/15'
+                    : 'border-zinc-800 bg-zinc-950'
+                }`}
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-white">
-                      {sub.trainee.fullName}
-                    </span>
-                    <Badge tone="warning">
-                      متبقي {sub.remainingSessions} حصص
-                    </Badge>
-                    <Badge tone="danger">
-                      ينتهي {formatDateAr(sub.expiresAt)}
-                    </Badge>
+                <button
+                  type="button"
+                  onClick={() => toggleSelect(item.id)}
+                  className="flex items-start gap-3 text-start cursor-pointer flex-1"
+                >
+                  {checked ? (
+                    <CheckSquare className="h-5 w-5 text-orange-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <Square className="h-5 w-5 text-zinc-500 shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-white">{item.name}</span>
+                      {item.badge1 ? <Badge tone="warning">{item.badge1}</Badge> : null}
+                      {item.badge2 ? <Badge tone="danger">{item.badge2}</Badge> : null}
+                    </div>
+                    <p className="text-xs text-zinc-400">
+                      {item.phone} •{' '}
+                      {item.coachName ? `كابتن ${item.coachName}` : 'أكاديمية مباشر'}
+                    </p>
                   </div>
-                  <p className="text-xs text-zinc-400">
-                    {sub.trainee.phone} •{' '}
-                    {sub.coach ? `كابتن ${sub.coach.nameAr}` : 'أكاديمية مباشر'}
-                  </p>
-                </div>
+                </button>
 
                 <a href={waUrl} target="_blank" rel="noopener noreferrer">
-                  <Button className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                  <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
                     <MessageCircle className="h-4 w-4" />
-                    <span>إرسال تذكير واتساب</span>
+                    <span>إرسال فردي</span>
                   </Button>
                 </a>
               </div>

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Shield } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/components/providers';
 import { Button, Card, Input } from '@/components/ui';
 
@@ -11,6 +11,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -29,14 +30,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-zinc-950 p-4">
-      <Card className="w-full max-w-md space-y-6 p-6 md:p-8 border-zinc-800">
-        <div className="text-center space-y-2">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-red-600/15 text-red-500">
-            <Shield className="h-6 w-6" />
-          </div>
+    <div className="min-h-screen flex items-center justify-center bg-[#09090B] p-4">
+      <Card className="w-full max-w-md space-y-6 p-6 md:p-8 border-zinc-800 bg-zinc-950/90">
+        <div className="text-center space-y-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/ufa-logo.png"
+            alt="UFA Academy Logo"
+            className="mx-auto h-16 w-16 object-contain drop-shadow-[0_4px_16px_rgba(249,115,22,0.3)]"
+          />
           <h1 className="text-2xl font-extrabold text-white">
-            UFA <span className="text-red-500">ACADEMY</span>
+            UFA <span className="text-orange-500">ACADEMY</span>
           </h1>
           <p className="text-sm text-zinc-400">
             تسجيل الدخول إلى لوحة التحكم وإدارة الأكاديمية
@@ -61,13 +65,28 @@ export default function LoginPage() {
             <label className="text-xs font-medium text-zinc-300">
               كلمة المرور
             </label>
-            <Input
-              type="password"
-              required
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <div className="relative">
+              <Input
+                type={showPassword ? 'text' : 'password'}
+                required
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="pl-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                className="absolute inset-y-0 left-0 flex items-center px-3 text-zinc-400 hover:text-orange-400 transition cursor-pointer"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
 
           {error ? (

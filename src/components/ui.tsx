@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import { cn } from '@/lib/formatters';
 
 export function Card({
@@ -33,7 +33,7 @@ export function Button({
 }) {
   const variants = {
     primary:
-      'bg-red-600 hover:bg-red-500 text-white shadow-sm shadow-red-950/50',
+      'bg-orange-500 hover:bg-orange-400 text-zinc-950 font-semibold shadow-sm shadow-orange-950/40',
     secondary: 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100',
     outline: 'border border-zinc-700 hover:bg-zinc-800/80 text-zinc-200',
     danger:
@@ -65,7 +65,7 @@ export function Input({
   return (
     <input
       className={cn(
-        'w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-red-500 focus:ring-1 focus:ring-red-500/40 focus:outline-none transition',
+        'w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/40 focus:outline-none transition',
         className,
       )}
       {...props}
@@ -81,7 +81,7 @@ export function Select({
   return (
     <select
       className={cn(
-        'w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-red-500 focus:ring-1 focus:ring-red-500/40 focus:outline-none transition',
+        'w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/40 focus:outline-none transition',
         className,
       )}
       {...props}
@@ -99,7 +99,7 @@ export function Textarea({
     <textarea
       rows={3}
       className={cn(
-        'w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-red-500 focus:ring-1 focus:ring-red-500/40 focus:outline-none transition',
+        'w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/40 focus:outline-none transition',
         className,
       )}
       {...props}
@@ -178,7 +178,7 @@ export function StatCard({
         {sub ? <p className="text-xs text-zinc-500">{sub}</p> : null}
       </div>
       {icon ? (
-        <div className="rounded-xl bg-red-600/15 p-2.5 text-red-500 border border-red-500/20">
+        <div className="rounded-xl bg-orange-500/15 p-2.5 text-orange-400 border border-orange-500/25">
           {icon}
         </div>
       ) : null}
@@ -313,5 +313,42 @@ export function ListSkeleton({ count = 4 }: { count?: number }) {
         </div>
       ))}
     </div>
+  );
+}
+
+export function ConfirmModal({
+  open,
+  onClose,
+  onConfirm,
+  title = 'تأكيد الحذف',
+  message,
+  confirmLabel = 'نعم، تأكيد الحذف',
+  loading = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => unknown | Promise<unknown>;
+  title?: string;
+  message: string;
+  confirmLabel?: string;
+  loading?: boolean;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title={title} maxWidth="max-w-md">
+      <div className="space-y-4">
+        <div className="flex items-start gap-3 rounded-xl border border-rose-800/70 bg-rose-950/40 p-3.5 text-rose-200">
+          <AlertTriangle className="h-5 w-5 text-rose-400 shrink-0 mt-0.5" />
+          <p className="text-sm leading-relaxed">{message}</p>
+        </div>
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
+            إلغاء
+          </Button>
+          <Button type="button" variant="danger" onClick={onConfirm} disabled={loading}>
+            {loading ? 'جاري التنفيذ...' : confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }

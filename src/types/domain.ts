@@ -55,6 +55,8 @@ export interface Coach {
   bioEn?: string;
   bioAr?: string;
   imageUrl?: string;
+  videoUrl?: string;
+  galleryJson?: string[];
   _count?: { trainees: number; subscriptions: number };
 }
 
@@ -75,6 +77,8 @@ export interface Program {
   fullDescriptionEn: string;
   fullDescriptionAr: string;
   imageUrl?: string;
+  videoUrl?: string;
+  galleryJson?: string[];
   ageOrFocusEn?: string;
   ageOrFocusAr?: string;
   intensityEn?: string;
