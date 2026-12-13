@@ -119,20 +119,30 @@ export default function WebsiteCmsPage() {
   const [agamyVideoUrl, setAgamyVideoUrl] = useState('/videos/intro1.mp4');
   const [facilities, setFacilities] = useState<FacilityItem[]>(DEFAULT_FACILITIES);
 
-  // Marquee state
-  const [marqueeEnabled, setMarqueeEnabled] = useState(true);
-  const [marqueeItemsEn, setMarqueeItemsEn] = useState(
-    'UNLEASH YOUR WARRIOR\nKIDS MARTIAL ARTS\nMMA\nKICKBOXING\nBOXING\nJIU-JITSU\nLADIES ONLY',
+  // Marquee state (Top Orange Strip + Bottom Dark Strip)
+  const [marqueeTopEnabled, setMarqueeTopEnabled] = useState(true);
+  const [marqueeTopItemsEn, setMarqueeTopItemsEn] = useState(
+    'UNLEASH YOUR WARRIOR\nKIDS MARTIAL ARTS\nMMA\nKICKBOXING\nBOXING\nJIU-JITSU\nWRESTLING\nLADIES ONLY\n6 OF OCTOBER CITY CLUB - GATE 7',
   );
-  const [marqueeItemsAr, setMarqueeItemsAr] = useState(
-    'أطلق العنان للمقاتل بداخلك\nفنون قتالية للأطفال\nفنون القتال المختلطة MMA\nكيك بوكسينج\nملاكمة\nجوجيتسو\nحصص خاصة للسيدات',
+  const [marqueeTopItemsAr, setMarqueeTopItemsAr] = useState(
+    'أطلق العنان للمقاتل بداخلك\nفنون قتالية للأطفال\nفنون القتال المختلطة MMA\nكيك بوكسينج\nملاكمة\nجوجيتسو\nمصارعة\nحصص خاصة للسيدات\nنادي مدينة 6 أكتوبر - بوابة 7',
   );
+  const [marqueeBottomEnabled, setMarqueeBottomEnabled] = useState(true);
+  const [marqueeBottomItemsEn, setMarqueeBottomItemsEn] = useState(
+    'UNLEASH YOUR WARRIOR\nPRO & AMATEUR FIGHTERS\nREAL MARTIAL ARTS\n6 OF OCTOBER CITY CLUB - GATE 7\n1-ON-1 PRIVATE COACHING',
+  );
+  const [marqueeBottomItemsAr, setMarqueeBottomItemsAr] = useState(
+    'أطلق العنان للمقاتل بداخلك\nمقاتلون محترفون وهواة\nفنون قتالية حقيقية\nنادي مدينة 6 أكتوبر - بوابة 7\nتدريب خاص فردي 1-ON-1',
+  );
+
+  const [editingFaqId, setEditingFaqId] = useState<string | null>(null);
 
   // Academy Info & Legal state
   const [mobile, setMobile] = useState('01032858805');
   const [email, setEmail] = useState('info@ufa-academy.eg');
   const [locationEn, setLocationEn] = useState('6 of October City Club - Gate 7');
   const [locationAr, setLocationAr] = useState('نادي مدينة 6 أكتوبر - بوابة 7');
+  const [googleMapsUrl, setGoogleMapsUrl] = useState('https://maps.app.goo.gl/1oeTfcbZSSqe42sL9');
   const [hoursEn, setHoursEn] = useState('Sat – Thu: 10:00 AM – 10:30 PM | Fri: 2:00 PM – 9:00 PM');
   const [hoursAr, setHoursAr] = useState('السبت – الخميس: 10:00 ص – 10:30 م | الجمعة: 2:00 م – 9:00 م');
   const [holidaysEn, setHolidaysEn] = useState('Official national holidays announced on Instagram');
@@ -160,7 +170,13 @@ export default function WebsiteCmsPage() {
     queryKey: ['cms-faqs'],
     queryFn: async () => {
       const { data } = await apiClient.get<
-        Array<{ id: string; questionAr: string; questionEn: string; answerAr: string }>
+        Array<{
+          id: string;
+          questionAr: string;
+          questionEn: string;
+          answerAr: string;
+          answerEn: string;
+        }>
       >('/cms/faqs');
       return data;
     },
@@ -178,6 +194,7 @@ export default function WebsiteCmsPage() {
         if (info.email) setEmail(info.email);
         if (info.location) setLocationEn(info.location);
         if (info.locationAr) setLocationAr(info.locationAr);
+        if (info.googleMapsUrl) setGoogleMapsUrl(info.googleMapsUrl);
         if (info.hours) setHoursEn(info.hours);
         if (info.hoursAr) setHoursAr(info.hoursAr);
         if (info.holidaysEn) setHolidaysEn(info.holidaysEn);
@@ -202,12 +219,24 @@ export default function WebsiteCmsPage() {
       }
 
       const mq = byKey.get('marquee_config') as
-        | { enabled?: boolean; itemsEn?: string[]; itemsAr?: string[] }
+        | {
+            enabled?: boolean;
+            itemsEn?: string[];
+            itemsAr?: string[];
+            top?: { enabled?: boolean; itemsEn?: string[]; itemsAr?: string[] };
+            bottom?: { enabled?: boolean; itemsEn?: string[]; itemsAr?: string[] };
+          }
         | undefined;
       if (mq) {
-        if (typeof mq.enabled === 'boolean') setMarqueeEnabled(mq.enabled);
-        if (mq.itemsEn?.length) setMarqueeItemsEn(mq.itemsEn.join('\n'));
-        if (mq.itemsAr?.length) setMarqueeItemsAr(mq.itemsAr.join('\n'));
+        const topCfg = mq.top ?? mq;
+        if (typeof topCfg.enabled === 'boolean') setMarqueeTopEnabled(topCfg.enabled);
+        if (topCfg.itemsEn?.length) setMarqueeTopItemsEn(topCfg.itemsEn.join('\n'));
+        if (topCfg.itemsAr?.length) setMarqueeTopItemsAr(topCfg.itemsAr.join('\n'));
+        if (mq.bottom) {
+          if (typeof mq.bottom.enabled === 'boolean') setMarqueeBottomEnabled(mq.bottom.enabled);
+          if (mq.bottom.itemsEn?.length) setMarqueeBottomItemsEn(mq.bottom.itemsEn.join('\n'));
+          if (mq.bottom.itemsAr?.length) setMarqueeBottomItemsAr(mq.bottom.itemsAr.join('\n'));
+        }
       }
 
       const legal = byKey.get('legal_pages') as Record<string, string> | undefined;
@@ -291,23 +320,32 @@ export default function WebsiteCmsPage() {
     },
   });
 
-  const createFaq = useMutation({
+  const saveFaq = useMutation({
     mutationFn: async () => {
-      await apiClient.post('/cms/faqs', {
+      const payload = {
         questionAr,
         questionEn: questionEn || questionAr,
         answerAr,
         answerEn: answerEn || answerAr,
-        sortOrder: faqs.length + 1,
-      });
+      };
+      if (editingFaqId) {
+        await apiClient.patch(`/cms/faqs/${editingFaqId}`, payload);
+      } else {
+        await apiClient.post('/cms/faqs', {
+          ...payload,
+          sortOrder: faqs.length + 1,
+        });
+      }
     },
     onSuccess: () => {
       setFaqModalOpen(false);
+      setEditingFaqId(null);
       setQuestionAr('');
       setQuestionEn('');
       setAnswerAr('');
       setAnswerEn('');
       qc.invalidateQueries({ queryKey: ['cms-faqs'] });
+      notifySaved('تم حفظ السؤال بنجاح');
     },
   });
 
@@ -500,20 +538,44 @@ export default function WebsiteCmsPage() {
           </Card>
 
           <Card className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-bold text-white">صور وتفاصيل مرافق الأكاديمية (The Academy Arena)</h2>
-              <Button
-                onClick={() =>
-                  saveSettingMutation.mutate({
-                    key: 'facilities_media',
-                    valueJson: { items: facilities },
-                  })
-                }
-                disabled={saveSettingMutation.isPending}
-              >
-                <Save className="h-4 w-4" />
-                <span>حفظ صور الأكاديمية</span>
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setFacilities((prev) => [
+                      ...prev,
+                      {
+                        id: `arena-${Date.now()}`,
+                        titleEn: 'New Arena Facility',
+                        titleAr: 'مرفق جديد',
+                        descriptionEn: '',
+                        descriptionAr: '',
+                        image: '/images/facility-cage.jpg',
+                        specsEn: '',
+                        specsAr: '',
+                      },
+                    ])
+                  }
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>إضافة مرفق</span>
+                </Button>
+                <Button
+                  onClick={() =>
+                    saveSettingMutation.mutate({
+                      key: 'facilities_media',
+                      valueJson: { items: facilities },
+                    })
+                  }
+                  disabled={saveSettingMutation.isPending}
+                >
+                  <Save className="h-4 w-4" />
+                  <span>حفظ صور الأكاديمية</span>
+                </Button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -522,11 +584,23 @@ export default function WebsiteCmsPage() {
                   key={fac.id}
                   className="rounded-xl border border-zinc-800 bg-zinc-950 p-4 space-y-3"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-orange-400 text-sm">
-                      {fac.titleAr}
+                      {fac.titleAr || 'مرفق جديد'}
                     </span>
-                    <Badge>{fac.id}</Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge>{fac.id}</Badge>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() =>
+                          setFacilities((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        title="حذف المرفق"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
                   <ImageUploadField
                     value={fac.image}
@@ -551,6 +625,7 @@ export default function WebsiteCmsPage() {
                     </Field>
                     <Field label="Title (EN)">
                       <Input
+                        dir="ltr"
                         value={fac.titleEn}
                         onChange={(e) =>
                           setFacilities((prev) =>
@@ -561,20 +636,61 @@ export default function WebsiteCmsPage() {
                         }
                       />
                     </Field>
+                    <Field label="المواصفات (عربي)">
+                      <Input
+                        value={fac.specsAr}
+                        onChange={(e) =>
+                          setFacilities((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, specsAr: e.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                    </Field>
+                    <Field label="Specs (EN)">
+                      <Input
+                        dir="ltr"
+                        value={fac.specsEn}
+                        onChange={(e) =>
+                          setFacilities((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, specsEn: e.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                    </Field>
                   </div>
-                  <Field label="الوصف (عربي)">
-                    <Textarea
-                      rows={2}
-                      value={fac.descriptionAr}
-                      onChange={(e) =>
-                        setFacilities((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, descriptionAr: e.target.value } : item,
-                          ),
-                        )
-                      }
-                    />
-                  </Field>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <Field label="الوصف (عربي)">
+                      <Textarea
+                        rows={2}
+                        value={fac.descriptionAr}
+                        onChange={(e) =>
+                          setFacilities((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, descriptionAr: e.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                    </Field>
+                    <Field label="Description (EN)">
+                      <Textarea
+                        dir="ltr"
+                        rows={2}
+                        value={fac.descriptionEn}
+                        onChange={(e) =>
+                          setFacilities((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, descriptionEn: e.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                    </Field>
+                  </div>
                 </div>
               ))}
             </div>
@@ -582,14 +698,14 @@ export default function WebsiteCmsPage() {
         </div>
       ) : null}
 
-      {/* TAB 3: MARQUEE STRIP CONTROL */}
+      {/* TAB 3: MARQUEE STRIP CONTROL (BOTH TOP & BOTTOM STRIPS) */}
       {tab === 'marquee' ? (
-        <Card className="space-y-4">
+        <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-bold text-white">التحكم في الشريط المتحرك (Marquee)</h2>
+              <h2 className="font-bold text-white">التحكم الكامل في الشريطين المتحركين (Marquee)</h2>
               <p className="text-xs text-zinc-400">
-                تفعيل/إخفاء الشريط المتحرك وتعديل الكلمات التي تظهر فيه بالعربي والإنجليزي
+                يمكنك إظهار أو إخفاء كل شريط بشكل مستقل وتعديل الكلمات التي تظهر فيه بالعربي والإنجليزي
               </p>
             </div>
             <Button
@@ -597,55 +713,94 @@ export default function WebsiteCmsPage() {
                 saveSettingMutation.mutate({
                   key: 'marquee_config',
                   valueJson: {
-                    enabled: marqueeEnabled,
-                    itemsEn: marqueeItemsEn
-                      .split('\n')
-                      .map((s) => s.trim())
-                      .filter(Boolean),
-                    itemsAr: marqueeItemsAr
-                      .split('\n')
-                      .map((s) => s.trim())
-                      .filter(Boolean),
+                    top: {
+                      enabled: marqueeTopEnabled,
+                      itemsEn: marqueeTopItemsEn.split('\n').map((s) => s.trim()).filter(Boolean),
+                      itemsAr: marqueeTopItemsAr.split('\n').map((s) => s.trim()).filter(Boolean),
+                    },
+                    bottom: {
+                      enabled: marqueeBottomEnabled,
+                      itemsEn: marqueeBottomItemsEn.split('\n').map((s) => s.trim()).filter(Boolean),
+                      itemsAr: marqueeBottomItemsAr.split('\n').map((s) => s.trim()).filter(Boolean),
+                    },
                   },
                 })
               }
               disabled={saveSettingMutation.isPending}
             >
               <Save className="h-4 w-4" />
-              <span>حفظ إعدادات الشريط</span>
+              <span>حفظ إعدادات الشريطين</span>
             </Button>
           </div>
 
-          <label className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={marqueeEnabled}
-              onChange={(e) => setMarqueeEnabled(e.target.checked)}
-              className="h-4 w-4 accent-orange-500"
-            />
-            <span className="text-sm font-semibold text-white">
-              إظهار الشريط المتحرك على الموقع
-            </span>
-          </label>
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-bold text-orange-400">1. الشريط الأول (البرتقالي — أسفل الهيرو مباشرة)</h3>
+              <label className="flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={marqueeTopEnabled}
+                  onChange={(e) => setMarqueeTopEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-orange-500"
+                />
+                <span className="text-xs font-semibold text-white">
+                  إظهار الشريط الأول على الموقع
+                </span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field label="الكلمات بالعربية (جملة في كل سطر)">
+                <Textarea
+                  rows={6}
+                  value={marqueeTopItemsAr}
+                  onChange={(e) => setMarqueeTopItemsAr(e.target.value)}
+                />
+              </Field>
+              <Field label="English Items (one per line)">
+                <Textarea
+                  dir="ltr"
+                  rows={6}
+                  value={marqueeTopItemsEn}
+                  onChange={(e) => setMarqueeTopItemsEn(e.target.value)}
+                />
+              </Field>
+            </div>
+          </Card>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="الكلمات بالعربية (جملة في كل سطر)">
-              <Textarea
-                rows={7}
-                value={marqueeItemsAr}
-                onChange={(e) => setMarqueeItemsAr(e.target.value)}
-              />
-            </Field>
-            <Field label="English Items (one per line)">
-              <Textarea
-                dir="ltr"
-                rows={7}
-                value={marqueeItemsEn}
-                onChange={(e) => setMarqueeItemsEn(e.target.value)}
-              />
-            </Field>
-          </div>
-        </Card>
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-bold text-white">2. الشريط الثاني (الداكن — أسفل البرامج التدريبية)</h3>
+              <label className="flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={marqueeBottomEnabled}
+                  onChange={(e) => setMarqueeBottomEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-orange-500"
+                />
+                <span className="text-xs font-semibold text-white">
+                  إظهار الشريط الثاني على الموقع
+                </span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field label="الكلمات بالعربية (جملة في كل سطر)">
+                <Textarea
+                  rows={6}
+                  value={marqueeBottomItemsAr}
+                  onChange={(e) => setMarqueeBottomItemsAr(e.target.value)}
+                />
+              </Field>
+              <Field label="English Items (one per line)">
+                <Textarea
+                  dir="ltr"
+                  rows={6}
+                  value={marqueeBottomItemsEn}
+                  onChange={(e) => setMarqueeBottomItemsEn(e.target.value)}
+                />
+              </Field>
+            </div>
+          </Card>
+        </div>
       ) : null}
 
       {/* TAB 4: FAQS */}
@@ -653,7 +808,17 @@ export default function WebsiteCmsPage() {
         <Card className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-white">الأسئلة الشائعة (FAQ)</h2>
-            <Button size="sm" onClick={() => setFaqModalOpen(true)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingFaqId(null);
+                setQuestionAr('');
+                setQuestionEn('');
+                setAnswerAr('');
+                setAnswerEn('');
+                setFaqModalOpen(true);
+              }}
+            >
               <Plus className="h-4 w-4" />
               <span>إضافة سؤال</span>
             </Button>
@@ -670,14 +835,33 @@ export default function WebsiteCmsPage() {
                   <div>
                     <p className="font-semibold text-white">{f.questionAr}</p>
                     <p className="text-xs text-zinc-400 mt-1">{f.answerAr}</p>
+                    <p dir="ltr" className="text-[11px] text-zinc-500 mt-1 text-right">
+                      {f.questionEn}
+                    </p>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() => setDeleteFaqTarget(f)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setEditingFaqId(f.id);
+                        setQuestionAr(f.questionAr);
+                        setQuestionEn(f.questionEn);
+                        setAnswerAr(f.answerAr);
+                        setAnswerEn(f.answerEn);
+                        setFaqModalOpen(true);
+                      }}
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setDeleteFaqTarget(f)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -700,6 +884,7 @@ export default function WebsiteCmsPage() {
                       email,
                       location: locationEn,
                       locationAr,
+                      googleMapsUrl,
                       hours: hoursEn,
                       hoursAr,
                       holidaysEn,
@@ -735,6 +920,16 @@ export default function WebsiteCmsPage() {
               <Field label="Location (EN)">
                 <Input dir="ltr" value={locationEn} onChange={(e) => setLocationEn(e.target.value)} />
               </Field>
+              <div className="md:col-span-2">
+                <Field label="رابط خرائط جوجل (Google Maps URL)">
+                  <Input
+                    dir="ltr"
+                    value={googleMapsUrl}
+                    onChange={(e) => setGoogleMapsUrl(e.target.value)}
+                    placeholder="https://maps.app.goo.gl/1oeTfcbZSSqe42sL9"
+                  />
+                </Field>
+              </div>
               <Field label="مواعيد التدريب (عربي)">
                 <Input value={hoursAr} onChange={(e) => setHoursAr(e.target.value)} />
               </Field>
@@ -935,35 +1130,48 @@ export default function WebsiteCmsPage() {
         ) : null}
       </Modal>
 
-      {/* Add FAQ Modal */}
+      {/* Add/Edit FAQ Modal */}
       <Modal
         open={faqModalOpen}
-        onClose={() => setFaqModalOpen(false)}
-        title="إضافة سؤال شائع جديد"
+        onClose={() => {
+          setFaqModalOpen(false);
+          setEditingFaqId(null);
+        }}
+        title={editingFaqId ? 'تعديل السؤال الشائع' : 'إضافة سؤال شائع جديد'}
       >
         <div className="space-y-3">
           <Field label="السؤال (عربي)">
             <Input value={questionAr} onChange={(e) => setQuestionAr(e.target.value)} />
           </Field>
           <Field label="Question (EN)">
-            <Input value={questionEn} onChange={(e) => setQuestionEn(e.target.value)} />
+            <Input dir="ltr" value={questionEn} onChange={(e) => setQuestionEn(e.target.value)} />
           </Field>
           <Field label="الإجابة (عربي)">
             <Textarea value={answerAr} onChange={(e) => setAnswerAr(e.target.value)} />
           </Field>
           <Field label="Answer (EN)">
-            <Textarea value={answerEn} onChange={(e) => setAnswerEn(e.target.value)} />
+            <Textarea dir="ltr" value={answerEn} onChange={(e) => setAnswerEn(e.target.value)} />
           </Field>
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
-          <Button variant="ghost" onClick={() => setFaqModalOpen(false)}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setFaqModalOpen(false);
+              setEditingFaqId(null);
+            }}
+          >
             إلغاء
           </Button>
           <Button
-            onClick={() => createFaq.mutate()}
-            disabled={!questionAr || !answerAr || createFaq.isPending}
+            onClick={() => saveFaq.mutate()}
+            disabled={!questionAr || !answerAr || saveFaq.isPending}
           >
-            إضافة السؤال
+            {saveFaq.isPending
+              ? 'جاري الحفظ...'
+              : editingFaqId
+                ? 'حفظ التعديل'
+                : 'إضافة السؤال'}
           </Button>
         </div>
       </Modal>
