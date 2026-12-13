@@ -183,8 +183,7 @@ export default function ExpiringPage() {
           <div>
             <h2 className="font-bold text-white">نص رسالة الواتساب</h2>
             <p className="text-xs text-zinc-400">
-              استخدم <code className="text-orange-400">{'{name}'}</code> لإدراج اسم المتدرب تلقائياً.
-              (ملاحظة: الإرسال الصامت بضغطة واحدة لـ 100+ رقم يتطلب WhatsApp Business Cloud API مدفوع، لذلك وفرنا طابور الإرسال السريع المجاني بدون حظر).
+              استخدم <code className="text-orange-400">{'{name}'}</code> لإدراج اسم المتدرب تلقائياً في نص الرسالة.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

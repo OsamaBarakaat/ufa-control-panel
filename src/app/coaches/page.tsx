@@ -15,7 +15,12 @@ import {
   User,
 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
-import { ImageUploadField } from '@/components/image-upload';
+import { DatePicker } from '@/components/date-picker';
+import {
+  ImageUploadField,
+  MultiImageUploadField,
+  VideoUploadField,
+} from '@/components/image-upload';
 import {
   Badge,
   Button,
@@ -26,8 +31,8 @@ import {
   Input,
   Modal,
   Select,
+  StatCard,
   TableSkeleton,
-  Textarea,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { DISCIPLINE_LABELS, formatDateAr, formatEgp } from '@/lib/formatters';
@@ -41,6 +46,7 @@ interface SettlementData {
     compensationType: CoachCompensationType;
     commissionPercent: number;
     monthlySalary: number;
+    sessionRate?: number;
   };
   summary: {
     paymentsCount: number;
@@ -49,6 +55,9 @@ interface SettlementData {
     coachShareTotal: number;
     unsettledShareTotal: number;
     academyShareTotal: number;
+    attendedSessionsCount?: number;
+    sessionRate?: number;
+    sessionsEarnings?: number;
   };
   payments: Array<{
     id: string;
@@ -66,6 +75,7 @@ const COMP_LABELS: Record<CoachCompensationType, string> = {
   COMMISSION: 'نسبة عمولة',
   SALARY: 'مرتب شهري ثابت',
   BOTH: 'مرتب + عمولة',
+  PER_SESSION: 'بالسيشن (سعر الجلسة × الحضور)',
 };
 
 export default function CoachesPage() {
@@ -114,9 +124,15 @@ export default function CoachesPage() {
         discipline: modalCoach.discipline ?? 'MMA',
         compensationType: compType,
         commissionPercent:
-          compType === 'SALARY' ? 0 : Number(modalCoach.commissionPercent ?? 50),
+          compType === 'SALARY' || compType === 'PER_SESSION'
+            ? 0
+            : Number(modalCoach.commissionPercent ?? 50),
         monthlySalary:
-          compType === 'COMMISSION' ? 0 : Number(modalCoach.monthlySalary ?? 0),
+          compType === 'COMMISSION' || compType === 'PER_SESSION'
+            ? 0
+            : Number(modalCoach.monthlySalary ?? 0),
+        sessionRate:
+          compType === 'PER_SESSION' ? Number(modalCoach.sessionRate ?? 0) : 0,
         websiteTitleAr:
           modalCoach.websiteTitleAr ||
           `مدرب ${DISCIPLINE_LABELS[modalCoach.discipline ?? 'MMA']}`,
@@ -246,6 +262,10 @@ export default function CoachesPage() {
                       <Badge tone="info">
                         مرتب + {c.commissionPercent}%
                       </Badge>
+                    ) : c.compensationType === 'PER_SESSION' ? (
+                      <Badge tone="success">
+                        {formatEgp(c.sessionRate ?? 0)} / سيشن
+                      </Badge>
                     ) : (
                       <Badge tone="info">{c.commissionPercent}% عمولة</Badge>
                     )}
@@ -322,30 +342,40 @@ export default function CoachesPage() {
             ? `كشف تسوية — ${settlement.coach.nameAr} (${COMP_LABELS[settlement.coach.compensationType]})`
             : 'كشف التسوية الشهري'
         }
-        subtitle={
-          settlement
-            ? `إجمالي المحصل: ${formatEgp(settlement.summary.totalCollected)} • مستحق غير مسوى: ${formatEgp(settlement.summary.unsettledShareTotal)}`
-            : undefined
-        }
         maxWidth="max-w-4xl"
       >
+        {settlement ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <StatCard
+              label="إجمالي المحصل"
+              value={formatEgp(settlement.summary.totalCollected)}
+            />
+            <StatCard
+              label={
+                settlement.coach.compensationType === 'PER_SESSION'
+                  ? `مستحق الجلسات (${settlement.summary.attendedSessionsCount ?? 0} × ${formatEgp(settlement.summary.sessionRate ?? 0)})`
+                  : 'حصة الكابتن الإجمالية'
+              }
+              value={formatEgp(settlement.summary.coachShareTotal)}
+            />
+            <StatCard
+              label="مستحق غير مسوى"
+              value={formatEgp(settlement.summary.unsettledShareTotal)}
+            />
+            <StatCard
+              label="حصة الأكاديمية"
+              value={formatEgp(settlement.summary.academyShareTotal)}
+            />
+          </div>
+        ) : null}
+
         <div className="no-print flex flex-wrap items-end justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
           <div className="flex flex-wrap items-end gap-2">
             <Field label="من تاريخ">
-              <Input
-                type="date"
-                className="w-40"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-              />
+              <DatePicker className="w-40" value={fromDate} onChange={setFromDate} />
             </Field>
             <Field label="إلى تاريخ">
-              <Input
-                type="date"
-                className="w-40"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-              />
+              <DatePicker className="w-40" value={toDate} onChange={setToDate} />
             </Field>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -488,10 +518,13 @@ export default function CoachesPage() {
                   <option value="COMMISSION">نسبة عمولة فقط</option>
                   <option value="SALARY">مرتب شهري ثابت فقط</option>
                   <option value="BOTH">مرتب ثابت + نسبة عمولة</option>
+                  <option value="PER_SESSION">بالسيشن (سعر الجلسة × الحضور)</option>
                 </Select>
               </Field>
 
-              {(modalCoach.compensationType ?? 'COMMISSION') !== 'SALARY' ? (
+              {modalCoach.compensationType === 'COMMISSION' ||
+              modalCoach.compensationType === 'BOTH' ||
+              !modalCoach.compensationType ? (
                 <Field label="نسبة العمولة (%)">
                   <Input
                     type="number"
@@ -506,7 +539,8 @@ export default function CoachesPage() {
                 </Field>
               ) : null}
 
-              {(modalCoach.compensationType ?? 'COMMISSION') !== 'COMMISSION' ? (
+              {modalCoach.compensationType === 'SALARY' ||
+              modalCoach.compensationType === 'BOTH' ? (
                 <Field label="المرتب الشهري الثابت (ج.م)">
                   <Input
                     type="number"
@@ -515,6 +549,21 @@ export default function CoachesPage() {
                       setModalCoach({
                         ...modalCoach,
                         monthlySalary: Number(e.target.value),
+                      })
+                    }
+                  />
+                </Field>
+              ) : null}
+
+              {modalCoach.compensationType === 'PER_SESSION' ? (
+                <Field label="سعر السيشن / الجلسة (ج.م)">
+                  <Input
+                    type="number"
+                    value={modalCoach.sessionRate ?? 0}
+                    onChange={(e) =>
+                      setModalCoach({
+                        ...modalCoach,
+                        sessionRate: Number(e.target.value),
                       })
                     }
                   />
@@ -545,36 +594,20 @@ export default function CoachesPage() {
                   }
                 />
               </Field>
-              <Field label="رابط فيديو التدريب (لصفحة الكابتن على الموقع)" className="md:col-span-2">
-                <Input
-                  dir="ltr"
-                  placeholder="/videos/intro1.mp4 أو رابط فيديو"
-                  value={modalCoach.videoUrl ?? ''}
-                  onChange={(e) =>
-                    setModalCoach({
-                      ...modalCoach,
-                      videoUrl: e.target.value,
-                    })
-                  }
+              <div className="md:col-span-2">
+                <VideoUploadField
+                  label="فيديو التدريب (لصفحة الكابتن على الموقع)"
+                  value={modalCoach.videoUrl}
+                  onChange={(url) => setModalCoach({ ...modalCoach, videoUrl: url })}
                 />
-              </Field>
-              <Field label="صور الكابتن الإضافية (رابط في كل سطر)" className="md:col-span-2">
-                <Textarea
-                  dir="ltr"
-                  rows={3}
-                  placeholder="/images/c-fatma.webp&#10;/images/c-fatma2.jpg"
-                  value={(modalCoach.galleryJson ?? []).join('\n')}
-                  onChange={(e) =>
-                    setModalCoach({
-                      ...modalCoach,
-                      galleryJson: e.target.value
-                        .split('\n')
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    })
-                  }
+              </div>
+              <div className="md:col-span-2">
+                <MultiImageUploadField
+                  label="صور الكابتن الإضافية"
+                  values={modalCoach.galleryJson ?? []}
+                  onChange={(urls) => setModalCoach({ ...modalCoach, galleryJson: urls })}
                 />
-              </Field>
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
               <Button variant="ghost" onClick={() => setModalCoach(null)}>
@@ -608,9 +641,28 @@ export default function CoachesPage() {
         }
       />
 
-      {/* Delete Coach & Trainee Reassignment Modal */}
+      {/* Simple Final Delete Warning when Coach has 0 trainees & 0 subscriptions */}
+      <ConfirmModal
+        open={
+          Boolean(deleteTarget) &&
+          (deleteTarget?._count?.trainees ?? 0) === 0 &&
+          (deleteTarget?._count?.subscriptions ?? 0) === 0
+        }
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteCoachMutation.mutate()}
+        loading={deleteCoachMutation.isPending}
+        title={`تأكيد حذف المدرب: ${deleteTarget?.nameAr ?? ''}`}
+        confirmLabel="نعم، تأكيد الحذف النهائي"
+        message={`هل أنت متأكد من حذف "${deleteTarget?.nameAr}" نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`}
+      />
+
+      {/* Delete Coach & Trainee Reassignment Modal when Coach has Trainees */}
       <Modal
-        open={Boolean(deleteTarget)}
+        open={
+          Boolean(deleteTarget) &&
+          ((deleteTarget?._count?.trainees ?? 0) > 0 ||
+            (deleteTarget?._count?.subscriptions ?? 0) > 0)
+        }
         onClose={() => setDeleteTarget(null)}
         title={`حذف المدرب: ${deleteTarget?.nameAr ?? ''}`}
         subtitle="تنبيه السوبر أدمن — إدارة المتدربين والحصص المتبقية قبل الحذف النهائي"

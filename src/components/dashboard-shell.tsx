@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/components/providers';
+import { ConfirmModal } from '@/components/ui';
 import { cn, hasPermission } from '@/lib/formatters';
 
 interface NavItem {
@@ -119,6 +120,7 @@ export function DashboardShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -204,7 +206,7 @@ export function DashboardShell({
           <p className="text-xs text-orange-400">{user.role.nameAr}</p>
         </div>
         <button
-          onClick={logout}
+          onClick={() => setLogoutConfirmOpen(true)}
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-zinc-800 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-900 cursor-pointer"
         >
           <LogOut className="h-4 w-4" />
@@ -262,6 +264,18 @@ export function DashboardShell({
 
         <div className="p-4 md:p-6 space-y-6">{children}</div>
       </main>
+
+      <ConfirmModal
+        open={logoutConfirmOpen}
+        onClose={() => setLogoutConfirmOpen(false)}
+        onConfirm={() => {
+          setLogoutConfirmOpen(false);
+          logout();
+        }}
+        title="تأكيد تسجيل الخروج"
+        message="هل أنت متأكد من رغبتك في تسجيل الخروج من لوحة التحكم؟"
+        confirmLabel="نعم، تسجيل الخروج"
+      />
     </div>
   );
 }

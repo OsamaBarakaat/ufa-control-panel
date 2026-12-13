@@ -2,24 +2,51 @@
 
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, QrCode, Search } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  QrCode,
+  Search,
+  UserCheck,
+} from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
-import { Badge, Button, Card, Input } from '@/components/ui';
+import { Badge, Button, Card, Input, ListSkeleton } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { DISCIPLINE_LABELS, formatDateAr, formatEgp } from '@/lib/formatters';
 import type { Trainee } from '@/types/domain';
+
+interface RecentCheckInItem {
+  id: string;
+  checkedInAt: string;
+  trainee: {
+    fullName: string;
+    code: string;
+    phone: string;
+    discipline?: keyof typeof DISCIPLINE_LABELS;
+    coach?: { nameAr: string } | null;
+  };
+  subscription: { remainingSessions: number; remainingBalance: string };
+}
 
 export default function CheckInPage() {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState('');
   const [qrCode, setQrCode] = useState('');
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
     alerts?: { hasUnpaidBalance: boolean; remainingBalance: number; lowSessions: boolean };
   } | null>(null);
 
-  const { data: results = [] } = useQuery({
+  const showToast = (type: 'success' | 'error', message: string) => {
+    setToast({ type, message });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const { data: results = [], isFetching: searchFetching } = useQuery({
     queryKey: ['checkin-search', query],
     queryFn: async () => {
       if (!query.trim()) return [];
@@ -28,35 +55,32 @@ export default function CheckInPage() {
       });
       return data;
     },
-    enabled: query.trim().length >= 2,
+    enabled: query.trim().length >= 1,
+    staleTime: 10_000,
   });
 
-  const { data: recent = [] } = useQuery({
+  const { data: recent = [], isLoading: recentLoading } = useQuery({
     queryKey: ['checkin-recent'],
     queryFn: async () => {
-      const { data } = await apiClient.get<
-        Array<{
-          id: string;
-          checkedInAt: string;
-          trainee: { fullName: string; code: string; phone: string };
-          subscription: { remainingSessions: number; remainingBalance: string };
-        }>
-      >('/check-ins/recent');
+      const { data } = await apiClient.get<RecentCheckInItem[]>('/check-ins/recent');
       return data;
     },
   });
 
   const checkInMutation = useMutation({
     mutationFn: async (identifier: string) => {
+      setActiveId(identifier);
       const { data } = await apiClient.post('/check-ins', { identifier });
       return data;
     },
     onSuccess: (data) => {
+      const msg = `تم تسجيل حضور ${data.trainee.fullName} — المتبقي ${data.subscription.remainingSessions} حصص`;
       setFeedback({
         type: 'success',
-        message: `تم تسجيل حضور ${data.trainee.fullName} — المتبقي ${data.subscription.remainingSessions} حصص`,
+        message: msg,
         alerts: data.alerts,
       });
+      showToast('success', msg);
       setQrCode('');
       queryClient.invalidateQueries({ queryKey: ['checkin-recent'] });
       queryClient.invalidateQueries({ queryKey: ['checkin-search'] });
@@ -66,18 +90,39 @@ export default function CheckInPage() {
         (err as { response?: { data?: { message?: string } } })?.response?.data
           ?.message || 'تعذر تسجيل الحضور';
       setFeedback({ type: 'error', message: msg });
+      showToast('error', msg);
+    },
+    onSettled: () => {
+      setActiveId(null);
     },
   });
 
   return (
     <DashboardShell
-      title="تسجيل الحضور السريع (Reception Check-in)"
-      subtitle="امسح كود QR أو ابحث بالاسم / رقم الهاتف لخصم حصة"
+      title="تسجيل الحضور السريع (Check-in)"
+      subtitle="امسح كود QR أو ابحث بالاسم / رقم الهاتف لخصم حصة فوراً"
     >
+      {toast ? (
+        <div
+          className={`fixed bottom-5 left-5 z-50 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-semibold shadow-2xl transition-all ${
+            toast.type === 'success'
+              ? 'border-emerald-700 bg-emerald-950/95 text-emerald-200'
+              : 'border-rose-700 bg-rose-950/95 text-rose-200'
+          }`}
+        >
+          {toast.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
+          )}
+          <span>{toast.message}</span>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card className="space-y-4">
           <h2 className="font-bold text-white flex items-center gap-2">
-            <QrCode className="h-5 w-5 text-red-500" />
+            <QrCode className="h-5 w-5 text-orange-500" />
             <span>مسح QR أو إدخال الكود مباشرة</span>
           </h2>
           <form
@@ -88,12 +133,20 @@ export default function CheckInPage() {
             className="flex gap-2"
           >
             <Input
+              autoFocus
               placeholder="مثال: UFA-104250 أو رقم الموبايل"
               value={qrCode}
               onChange={(e) => setQrCode(e.target.value)}
             />
-            <Button type="submit" disabled={checkInMutation.isPending}>
-              خصم حصة
+            <Button type="submit" disabled={checkInMutation.isPending || !qrCode.trim()}>
+              {checkInMutation.isPending && activeId === qrCode.trim() ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>جاري التسجيل...</span>
+                </>
+              ) : (
+                <span>خصم حصة</span>
+              )}
             </Button>
           </form>
 
@@ -121,97 +174,107 @@ export default function CheckInPage() {
               ) : null}
             </div>
           ) : null}
-        </Card>
 
-        <Card className="space-y-4">
-          <h2 className="font-bold text-white flex items-center gap-2">
-            <Search className="h-5 w-5 text-red-500" />
-            <span>بحث سريع عن متدرب</span>
-          </h2>
-          <Input
-            placeholder="اكتب الاسم أو رقم الهاتف..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <div className="space-y-2 max-h-72 overflow-y-auto">
-            {results.map((t) => {
-              const sub = t.subscriptions?.[0];
-              const hasBalance = Number(sub?.remainingBalance ?? 0) > 0;
-              return (
-                <div
-                  key={t.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 p-3"
-                >
-                  <div>
-                    <p className="font-semibold text-white">
-                      {t.fullName}{' '}
-                      <span className="text-xs text-zinc-400">({t.code})</span>
-                    </p>
-                    <p className="text-xs text-zinc-400">
-                      {t.phone} • {DISCIPLINE_LABELS[t.discipline]}
-                    </p>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {sub ? (
-                        <>
-                          <Badge
-                            tone={sub.status === 'ACTIVE' ? 'success' : 'danger'}
-                          >
-                            {sub.status} ({sub.remainingSessions} حصص)
-                          </Badge>
-                          {hasBalance ? (
-                            <Badge tone="warning">
-                              متبقي {formatEgp(sub.remainingBalance)}
-                            </Badge>
-                          ) : null}
-                        </>
-                      ) : (
-                        <Badge tone="danger">بدون اشتراك</Badge>
-                      )}
+          <div className="space-y-2 pt-2 border-t border-zinc-800">
+            <label className="text-xs font-medium text-zinc-400">
+              بحث سريع بالاسم أو الهاتف
+            </label>
+            <div className="relative">
+              <Search className="absolute right-3.5 top-3 h-4 w-4 text-zinc-500" />
+              <Input
+                className="pr-10"
+                placeholder="اكتب اسم المتدرب أو رقمه..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+
+            {searchFetching && query.trim() ? (
+              <ListSkeleton count={2} />
+            ) : (
+              <div className="space-y-2 max-h-72 overflow-y-auto">
+                {results.map((t) => {
+                  const sub = t.subscriptions?.[0];
+                  const isBusy = checkInMutation.isPending && activeId === t.id;
+                  return (
+                    <div
+                      key={t.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 p-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-white">{t.fullName}</span>
+                          <Badge tone="info">{t.code}</Badge>
+                          <Badge>{DISCIPLINE_LABELS[t.discipline]}</Badge>
+                        </div>
+                        <p className="text-xs text-zinc-400">
+                          {t.phone} •{' '}
+                          {t.coach ? `كابتن: ${t.coach.nameAr}` : 'أكاديمية مباشر'}
+                          {sub ? ` • متبقي ${sub.remainingSessions} حصص` : ''}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={checkInMutation.isPending}
+                        onClick={() => checkInMutation.mutate(t.id)}
+                      >
+                        {isBusy ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>جاري...</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserCheck className="h-3.5 w-3.5" />
+                            <span>تسجيل حضور</span>
+                          </>
+                        )}
+                      </Button>
                     </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    onClick={() => checkInMutation.mutate(t.id)}
-                    disabled={checkInMutation.isPending}
-                  >
-                    تسجيل حضور
-                  </Button>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
           </div>
         </Card>
-      </div>
 
-      <Card className="space-y-3">
-        <h2 className="font-bold text-white">آخر عمليات الحضور</h2>
-        <div className="space-y-2">
-          {recent.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm"
-            >
-              <div>
-                <span className="font-semibold text-white">
-                  {item.trainee.fullName}
-                </span>{' '}
-                <span className="text-xs text-zinc-400">
-                  ({item.trainee.code})
-                </span>
-              </div>
-              <div className="flex items-center gap-3 text-xs text-zinc-400">
-                <span>المتبقي: {item.subscription.remainingSessions} حصص</span>
-                {Number(item.subscription.remainingBalance) > 0 ? (
-                  <Badge tone="warning">
-                    متبقي {formatEgp(item.subscription.remainingBalance)}
+        <Card className="space-y-3">
+          <h2 className="font-bold text-white">آخر عمليات الحضور</h2>
+          {recentLoading ? (
+            <ListSkeleton count={5} />
+          ) : recent.length === 0 ? (
+            <p className="text-sm text-zinc-500">لا توجد عمليات حضور مسجلة بعد.</p>
+          ) : (
+            <div className="space-y-2 max-h-[540px] overflow-y-auto">
+              {recent.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm"
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-white">
+                        {r.trainee.fullName}
+                      </span>
+                      {r.trainee.discipline ? (
+                        <Badge>{DISCIPLINE_LABELS[r.trainee.discipline]}</Badge>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-zinc-400">
+                      {r.trainee.code} •{' '}
+                      {r.trainee.coach ? `كابتن: ${r.trainee.coach.nameAr}` : 'أكاديمية مباشر'} •{' '}
+                      {formatDateAr(r.checkedInAt)}
+                    </p>
+                  </div>
+                  <Badge tone="success">
+                    متبقي {r.subscription.remainingSessions} حصص
                   </Badge>
-                ) : null}
-                <span>{formatDateAr(item.checkedInAt)}</span>
-              </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </Card>
+          )}
+        </Card>
+      </div>
     </DashboardShell>
   );
 }

@@ -55,6 +55,10 @@ export default function TraineesPage() {
   const [payAmount, setPayAmount] = useState(0);
   const [payMethod, setPayMethod] = useState<PaymentMethod>('CASH');
 
+  const [freezeSubId, setFreezeSubId] = useState<string | null>(null);
+  const [freezeDays, setFreezeDays] = useState(7);
+  const [freezeReason, setFreezeReason] = useState('طلب المتدرب');
+
   const { data: trainees = [], isLoading } = useQuery({
     queryKey: ['trainees', search],
     queryFn: async () => {
@@ -127,15 +131,17 @@ export default function TraineesPage() {
   });
 
   const freezeMutation = useMutation({
-    mutationFn: async (subId: string) => {
-      const days = window.prompt('عدد أيام التجميد:', '7');
-      if (!days) return;
-      await apiClient.post(`/subscriptions/${subId}/freeze`, {
-        days: Number(days),
-        reason: 'طلب المتدرب',
+    mutationFn: async () => {
+      if (!freezeSubId || freezeDays <= 0) return;
+      await apiClient.post(`/subscriptions/${freezeSubId}/freeze`, {
+        days: Number(freezeDays),
+        reason: freezeReason || 'طلب المتدرب',
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['trainees'] }),
+    onSuccess: () => {
+      setFreezeSubId(null);
+      qc.invalidateQueries({ queryKey: ['trainees'] });
+    },
   });
 
   const resumeMutation = useMutation({
@@ -265,7 +271,11 @@ export default function TraineesPage() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => freezeMutation.mutate(sub.id)}
+                                onClick={() => {
+                                  setFreezeDays(7);
+                                  setFreezeReason('طلب المتدرب');
+                                  setFreezeSubId(sub.id);
+                                }}
                               >
                                 <PauseCircle className="h-3.5 w-3.5" />
                                 <span>تجميد</span>
@@ -496,6 +506,39 @@ export default function TraineesPage() {
             disabled={recordPayment.isPending}
           >
             تأكيد الدفع
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(freezeSubId)}
+        onClose={() => setFreezeSubId(null)}
+        title="تجميد الاشتراك"
+        maxWidth="max-w-sm"
+      >
+        <Field label="عدد أيام التجميد">
+          <Input
+            type="number"
+            min={1}
+            value={freezeDays}
+            onChange={(e) => setFreezeDays(Number(e.target.value))}
+          />
+        </Field>
+        <Field label="سبب التجميد">
+          <Input
+            value={freezeReason}
+            onChange={(e) => setFreezeReason(e.target.value)}
+          />
+        </Field>
+        <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+          <Button variant="ghost" onClick={() => setFreezeSubId(null)}>
+            إلغاء
+          </Button>
+          <Button
+            onClick={() => freezeMutation.mutate()}
+            disabled={freezeMutation.isPending || freezeDays <= 0}
+          >
+            {freezeMutation.isPending ? 'جاري التجميد...' : 'تأكيد التجميد'}
           </Button>
         </div>
       </Modal>

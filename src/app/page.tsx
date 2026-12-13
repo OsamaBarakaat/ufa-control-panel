@@ -11,6 +11,7 @@ import {
   DollarSign,
   Globe,
   QrCode,
+  Receipt,
   TrendingUp,
   Users,
 } from 'lucide-react';
@@ -24,6 +25,58 @@ import {
   PAYMENT_METHOD_LABELS,
 } from '@/lib/formatters';
 import type { OwnerDashboardData } from '@/types/domain';
+
+function MiniBarChart({
+  title,
+  items,
+  colorClass = 'bg-orange-500',
+  loading,
+}: {
+  title: string;
+  items: Array<{ label: string; count: number }>;
+  colorClass?: string;
+  loading?: boolean;
+}) {
+  const max = Math.max(1, ...items.map((i) => i.count));
+  return (
+    <Card className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-bold text-white">{title}</h2>
+        <span className="text-xs text-zinc-400">
+          الإجمالي: {items.reduce((s, i) => s + i.count, 0)}
+        </span>
+      </div>
+      {loading ? (
+        <div className="h-40 animate-pulse rounded-xl bg-zinc-800/50" />
+      ) : (
+        <div className="flex items-end justify-between gap-2 h-40 pt-4">
+          {items.map((item, idx) => {
+            const pct = Math.max(8, Math.round((item.count / max) * 100));
+            return (
+              <div
+                key={`${item.label}-${idx}`}
+                className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end"
+              >
+                <span className="text-[11px] font-bold text-zinc-300">
+                  {item.count}
+                </span>
+                <div className="w-full max-w-[34px] flex-1 flex items-end">
+                  <div
+                    className={`w-full rounded-t-md transition-all duration-500 ${colorClass}`}
+                    style={{ height: `${pct}%` }}
+                  />
+                </div>
+                <span className="text-[10px] text-zinc-400 truncate max-w-full">
+                  {item.label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 export default function HomePage() {
   const { user } = useAuth();
@@ -55,7 +108,7 @@ export default function HomePage() {
     >
       {isOwner ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
             <StatCard
               label="إيراد اليوم"
               value={formatEgp(ownerData?.todayRevenue)}
@@ -67,6 +120,12 @@ export default function HomePage() {
               value={formatEgp(ownerData?.monthlyRevenue)}
               loading={isLoading}
               icon={<TrendingUp className="h-5 w-5" />}
+            />
+            <StatCard
+              label="المصروفات الشهرية"
+              value={formatEgp(ownerData?.monthlyExpenses ?? 0)}
+              loading={isLoading}
+              icon={<Receipt className="h-5 w-5" />}
             />
             <StatCard
               label="صافي الربح الشهري"
@@ -81,6 +140,22 @@ export default function HomePage() {
               sub={`قرب الانتهاء: ${ownerData?.expiringSoonCount ?? 0} | حجوزات جديدة: ${ownerData?.newBookingsCount ?? 0}`}
               loading={isLoading}
               icon={<Users className="h-5 w-5" />}
+            />
+          </div>
+
+          {/* Charts: Check-Ins (7 days) & New Trainees (6 months) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <MiniBarChart
+              title="معدل الحضور اليومي (آخر 7 أيام)"
+              items={ownerData?.dailyCheckInsChart ?? []}
+              colorClass="bg-orange-500"
+              loading={isLoading}
+            />
+            <MiniBarChart
+              title="نمو المتدربين الجدد (آخر 6 شهور)"
+              items={ownerData?.monthlyTraineesChart ?? []}
+              colorClass="bg-emerald-500"
+              loading={isLoading}
             />
           </div>
 
@@ -122,8 +197,8 @@ export default function HomePage() {
                           {c.coachNameAr}
                         </p>
                         <p className="text-xs text-zinc-400">
-                          {c.paymentsCount} دفعات • نصيب الكابتن:{' '}
-                          {formatEgp(c.coachShare)}
+                          حصة الكابتن: {formatEgp(c.coachShare)} | حصة الأكاديمية:{' '}
+                          {formatEgp(c.academyShare)}
                         </p>
                       </div>
                       <span className="font-bold text-emerald-400">
@@ -133,97 +208,79 @@ export default function HomePage() {
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-zinc-500">
-                  لا توجد تحصيلات مدربين مسجلة اليوم حتى الآن.
-                </p>
+                <p className="text-sm text-zinc-500">لا توجد تحصيلات مسجلة اليوم بعد.</p>
               )}
             </Card>
           </div>
         </div>
-      ) : null}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {hasPermission(user, 'checkin:create') ? (
-          <Card className="flex flex-col justify-between gap-4">
-            <div className="space-y-1">
-              <QrCode className="h-6 w-6 text-red-500" />
-              <h3 className="font-bold text-white">تسجيل الحضور السريع</h3>
-              <p className="text-xs text-zinc-400">
-                بحث سريع بالاسم أو الهاتف أو كود QR لخصم حصة والتنبيه بالمتبقي.
-              </p>
-            </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {hasPermission(user, 'checkin:create') ? (
             <Link href="/check-in">
-              <Button className="w-full">فتح شاشة الحضور</Button>
+              <Card className="hover:border-orange-500/60 transition cursor-pointer space-y-2">
+                <QrCode className="h-6 w-6 text-orange-500" />
+                <p className="font-bold text-white">تسجيل الحضور السريع</p>
+                <p className="text-xs text-zinc-400">مسح QR أو البحث بالكود والاسم</p>
+              </Card>
             </Link>
-          </Card>
-        ) : null}
-
-        {isCoach ? (
-          <Card className="flex flex-col justify-between gap-4">
-            <div className="space-y-1">
-              <Award className="h-6 w-6 text-red-500" />
-              <h3 className="font-bold text-white">بوابة الكابتن الخاصة</h3>
-              <p className="text-xs text-zinc-400">
-                متابعة متدربينك، حصصك، وعمولاتك الشهرية بالتفصيل.
-              </p>
-            </div>
-            <Link href="/my-academy">
-              <Button className="w-full">عرض تفاصيل حسابي</Button>
+          ) : null}
+          {hasPermission(user, 'trainees:read') ? (
+            <Link href="/trainees">
+              <Card className="hover:border-orange-500/60 transition cursor-pointer space-y-2">
+                <Users className="h-6 w-6 text-orange-500" />
+                <p className="font-bold text-white">المتدربين والاشتراكات</p>
+                <p className="text-xs text-zinc-400">تسجيل متدربين جدد وتحصيل الدفعات</p>
+              </Card>
             </Link>
-          </Card>
-        ) : null}
-
-        {hasPermission(user, 'trainees:read') ? (
-          <Card className="flex flex-col justify-between gap-4">
-            <div className="space-y-1">
-              <BellRing className="h-6 w-6 text-amber-400" />
-              <h3 className="font-bold text-white">اشتراكات قاربت على الانتهاء</h3>
-              <p className="text-xs text-zinc-400">
-                إرسال تذكير واتساب مجاني بضغطة زر للمتدربين.
-              </p>
-            </div>
+          ) : null}
+          {hasPermission(user, 'trainees:read') ? (
             <Link href="/expiring">
-              <Button variant="secondary" className="w-full">
-                عرض القائمة
-              </Button>
+              <Card className="hover:border-orange-500/60 transition cursor-pointer space-y-2">
+                <BellRing className="h-6 w-6 text-amber-400" />
+                <p className="font-bold text-white">تذكيرات قرب الانتهاء</p>
+                <p className="text-xs text-zinc-400">إرسال رسائل واتساب بضغطة زر</p>
+              </Card>
             </Link>
-          </Card>
-        ) : null}
-
-        {hasPermission(user, 'cms:read') ? (
-          <Card className="flex flex-col justify-between gap-4">
-            <div className="space-y-1">
-              <Globe className="h-6 w-6 text-sky-400" />
-              <h3 className="font-bold text-white">إدارة محتوى الموقع</h3>
-              <p className="text-xs text-zinc-400">
-                تعديل البرامج، العناوين، الجداول، المدربين، والأسئلة الشائعة.
-              </p>
-            </div>
-            <Link href="/website-cms">
-              <Button variant="secondary" className="w-full">
-                فتح إدارة الموقع
-              </Button>
-            </Link>
-          </Card>
-        ) : null}
-
-        {hasPermission(user, 'bookings:read') ? (
-          <Card className="flex flex-col justify-between gap-4">
-            <div className="space-y-1">
-              <CalendarCheck className="h-6 w-6 text-emerald-400" />
-              <h3 className="font-bold text-white">طلبات الحجز من الموقع</h3>
-              <p className="text-xs text-zinc-400">
-                متابعة طلبات الحصة التجريبية والتدريب الخاص 1-on-1.
-              </p>
-            </div>
+          ) : null}
+          {hasPermission(user, 'bookings:read') ? (
             <Link href="/bookings">
-              <Button variant="secondary" className="w-full">
-                عرض الحجوزات
-              </Button>
+              <Card className="hover:border-orange-500/60 transition cursor-pointer space-y-2">
+                <CalendarCheck className="h-6 w-6 text-emerald-400" />
+                <p className="font-bold text-white">حجوزات الموقع</p>
+                <p className="text-xs text-zinc-400">متابعة طلبات الحصص التجريبية</p>
+              </Card>
             </Link>
-          </Card>
-        ) : null}
-      </div>
+          ) : null}
+          {hasPermission(user, 'cms:read') ? (
+            <Link href="/website-cms">
+              <Card className="hover:border-orange-500/60 transition cursor-pointer space-y-2">
+                <Globe className="h-6 w-6 text-sky-400" />
+                <p className="font-bold text-white">إدارة محتوى الموقع</p>
+                <p className="text-xs text-zinc-400">تحديث البرامج والصور والأسئلة الشائعة</p>
+              </Card>
+            </Link>
+          ) : null}
+        </div>
+      )}
+
+      <Card className="flex flex-wrap items-center justify-between gap-3 bg-zinc-900/40">
+        <div>
+          <p className="text-sm font-semibold text-white">روابط سريعة للعمل اليومي</p>
+          <p className="text-xs text-zinc-400">انتقل مباشرة لتسجيل الحضور أو إدارة المتدربين</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {hasPermission(user, 'checkin:create') ? (
+            <Link href="/check-in">
+              <Button size="sm">تسجيل حضور (Check-in)</Button>
+            </Link>
+          ) : null}
+          {hasPermission(user, 'trainees:read') ? (
+            <Link href="/trainees">
+              <Button size="sm" variant="secondary">المتدربين</Button>
+            </Link>
+          ) : null}
+        </div>
+      </Card>
     </DashboardShell>
   );
 }

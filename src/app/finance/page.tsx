@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Plus } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
+import { DatePicker } from '@/components/date-picker';
 import {
   Button,
   Card,
@@ -156,25 +157,23 @@ export default function FinancePage() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-zinc-400">من:</span>
-            <Input
-              type="date"
-              className="w-36 py-1.5 text-xs"
+            <DatePicker
+              className="w-36"
               value={fromDate}
-              onChange={(e) => {
+              onChange={(val) => {
                 setPreset('custom');
-                setFromDate(e.target.value);
+                setFromDate(val);
               }}
             />
           </div>
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-zinc-400">إلى:</span>
-            <Input
-              type="date"
-              className="w-36 py-1.5 text-xs"
+            <DatePicker
+              className="w-36"
               value={toDate}
-              onChange={(e) => {
+              onChange={(val) => {
                 setPreset('custom');
-                setToDate(e.target.value);
+                setToDate(val);
               }}
             />
           </div>

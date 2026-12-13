@@ -34,7 +34,7 @@ export interface AuthUser {
   } | null;
 }
 
-export type CoachCompensationType = 'COMMISSION' | 'SALARY' | 'BOTH';
+export type CoachCompensationType = 'COMMISSION' | 'SALARY' | 'BOTH' | 'PER_SESSION';
 
 export interface Coach {
   id: string;
@@ -46,6 +46,7 @@ export interface Coach {
   compensationType: CoachCompensationType;
   commissionPercent: number | string;
   monthlySalary: number | string;
+  sessionRate?: number | string;
   isActive: boolean;
   showOnWebsite: boolean;
   websiteOrder: number;
@@ -140,6 +141,7 @@ export interface OwnerDashboardData {
   todayRevenue: number;
   todayByMethod: Record<PaymentMethod, number>;
   monthlyRevenue: number;
+  monthlyExpenses?: number;
   monthlyNetProfit: number;
   activeTrainees: number;
   expiringSoonCount: number;
@@ -152,6 +154,8 @@ export interface OwnerDashboardData {
     academyShare: number;
     paymentsCount: number;
   }>;
+  dailyCheckInsChart?: Array<{ label: string; count: number }>;
+  monthlyTraineesChart?: Array<{ label: string; count: number }>;
 }
 
 export interface BookingRequest {

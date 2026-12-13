@@ -1,12 +1,15 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Wallet } from 'lucide-react';
+import { Edit2, Eye, Plus, Trash2, Wallet } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
+import { DatePicker } from '@/components/date-picker';
 import {
   Button,
   Card,
+  ConfirmModal,
   Field,
   Input,
   Modal,
@@ -16,9 +19,31 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { formatEgp } from '@/lib/formatters';
 
+interface PayrollRow {
+  id: string;
+  fullName: string;
+  jobTitle: string;
+  baseSalary: number;
+  advances: number;
+  bonuses: number;
+  deductions: number;
+  netPayable: number;
+}
+
+interface StaffRow {
+  id: string;
+  fullName: string;
+  phone: string;
+  jobTitle: string;
+  baseSalary: string | number;
+  isActive: boolean;
+}
+
 export default function HrPage() {
   const qc = useQueryClient();
   const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<StaffRow | null>(null);
+  const [deleteStaffTarget, setDeleteStaffTarget] = useState<PayrollRow | null>(null);
   const [adjModalOpen, setAdjModalOpen] = useState(false);
 
   const [fullName, setFullName] = useState('');
@@ -27,60 +52,91 @@ export default function HrPage() {
   const [baseSalary, setBaseSalary] = useState(0);
 
   const [adjStaffId, setAdjStaffId] = useState('');
-  const [adjType, setAdjType] = useState<'ADVANCE' | 'BONUS' | 'DEDUCTION'>(
-    'ADVANCE',
-  );
+  const [adjType, setAdjType] = useState<'ADVANCE' | 'BONUS' | 'DEDUCTION'>('ADVANCE');
   const [adjAmount, setAdjAmount] = useState(0);
   const [adjReason, setAdjReason] = useState('');
+  const [adjDate, setAdjDate] = useState('');
 
   const { data: payroll = [], isLoading } = useQuery({
     queryKey: ['hr-payroll'],
     queryFn: async () => {
-      const { data } = await apiClient.get<
-        Array<{
-          id: string;
-          fullName: string;
-          jobTitle: string;
-          baseSalary: number;
-          advances: number;
-          bonuses: number;
-          deductions: number;
-          netPayable: number;
-        }>
-      >('/hr/payroll');
+      const { data } = await apiClient.get<PayrollRow[]>('/hr/payroll');
       return data;
     },
   });
 
-  const addStaff = useMutation({
+  const { data: staffList = [] } = useQuery({
+    queryKey: ['hr-staff'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<StaffRow[]>('/hr/staff');
+      return data;
+    },
+  });
+
+  const openCreateStaff = () => {
+    setEditingStaff(null);
+    setFullName('');
+    setPhone('');
+    setJobTitle('');
+    setBaseSalary(0);
+    setStaffModalOpen(true);
+  };
+
+  const openEditStaff = (id: string) => {
+    const found = staffList.find((s) => s.id === id);
+    if (!found) return;
+    setEditingStaff(found);
+    setFullName(found.fullName);
+    setPhone(found.phone);
+    setJobTitle(found.jobTitle);
+    setBaseSalary(Number(found.baseSalary));
+    setStaffModalOpen(true);
+  };
+
+  const saveStaff = useMutation({
     mutationFn: async () => {
-      await apiClient.post('/hr/staff', {
+      const payload = {
         fullName,
         phone,
         jobTitle,
         baseSalary: Number(baseSalary),
-      });
+      };
+      if (editingStaff) {
+        await apiClient.patch(`/hr/staff/${editingStaff.id}`, payload);
+      } else {
+        await apiClient.post('/hr/staff', payload);
+      }
     },
     onSuccess: () => {
       setStaffModalOpen(false);
-      setFullName('');
-      setPhone('');
-      setJobTitle('');
-      setBaseSalary(0);
+      setEditingStaff(null);
       qc.invalidateQueries({ queryKey: ['hr-payroll'] });
+      qc.invalidateQueries({ queryKey: ['hr-staff'] });
+    },
+  });
+
+  const deleteStaff = useMutation({
+    mutationFn: async (id: string) => {
+      await apiClient.delete(`/hr/staff/${id}`);
+    },
+    onSuccess: () => {
+      setDeleteStaffTarget(null);
+      qc.invalidateQueries({ queryKey: ['hr-payroll'] });
+      qc.invalidateQueries({ queryKey: ['hr-staff'] });
     },
   });
 
   const addAdjustment = useMutation({
     mutationFn: async () => {
-      const now = new Date();
+      const dt = adjDate ? new Date(`${adjDate}T12:00:00`) : new Date();
       await apiClient.post('/hr/adjustments', {
         staffId: adjStaffId,
         type: adjType,
         amount: Number(adjAmount),
         reason: adjReason,
-        month: now.getMonth() + 1,
-        year: now.getFullYear(),
+        month: dt.getMonth() + 1,
+        year: dt.getFullYear(),
+        recordedAt: dt.toISOString(),
       });
     },
     onSuccess: () => {
@@ -88,34 +144,33 @@ export default function HrPage() {
       setAdjAmount(0);
       setAdjReason('');
       qc.invalidateQueries({ queryKey: ['hr-payroll'] });
+      qc.invalidateQueries({ queryKey: ['hr-staff'] });
     },
   });
 
   return (
     <DashboardShell
       title="الموظفين والرواتب والسلف"
-      subtitle="إدارة الموظفين وتسجيل السلف والمكافآت والخصومات الشهرية"
+      subtitle="إدارة الموظفين، المرتبات، السلف، الخصومات، والمكافآت مع صفحة تفاصيل كاملة لكل موظف"
       actions={
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setAdjModalOpen(true)}>
             <Wallet className="h-4 w-4" />
-            <span>تسجيل سلفة / مكافأة / خصم</span>
+            <span>تسجيل سلفة / خصم / مكافأة</span>
           </Button>
-          <Button onClick={() => setStaffModalOpen(true)}>
+          <Button onClick={openCreateStaff}>
             <Plus className="h-4 w-4" />
-            <span>إضافة موظف جديد</span>
+            <span>إضافة موظف</span>
           </Button>
         </div>
       }
     >
-      <Card className="space-y-4">
-        <h2 className="font-bold text-white">مسير الرواتب للشهر الحالي</h2>
+      <Card className="space-y-3">
+        <h2 className="font-bold text-white">كشف الرواتب الشهري</h2>
         {isLoading ? (
-          <TableSkeleton rows={5} cols={7} />
+          <TableSkeleton rows={5} cols={8} />
         ) : payroll.length === 0 ? (
-          <p className="text-sm text-zinc-400 py-6 text-center">
-            لا يوجد موظفون مسجلون حالياً.
-          </p>
+          <p className="text-sm text-zinc-500">لا يوجد موظفون مسجلون بعد.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-right">
@@ -123,32 +178,58 @@ export default function HrPage() {
                 <tr>
                   <th className="py-2.5">الموظف</th>
                   <th className="py-2.5">الوظيفة</th>
-                  <th className="py-2.5">الأساسي</th>
-                  <th className="py-2.5">السلف</th>
-                  <th className="py-2.5">المكافآت</th>
-                  <th className="py-2.5">الخصومات</th>
+                  <th className="py-2.5">الراتب الأساسي</th>
+                  <th className="py-2.5">مكافآت</th>
+                  <th className="py-2.5">سلف</th>
+                  <th className="py-2.5">خصومات</th>
                   <th className="py-2.5">الصافي المستحق</th>
+                  <th className="py-2.5">إجراءات</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-800/70">
-                {payroll.map((s) => (
-                  <tr key={s.id} className="hover:bg-zinc-950/40">
-                    <td className="py-3 font-semibold text-white">
-                      {s.fullName}
+              <tbody className="divide-y divide-zinc-800">
+                {payroll.map((p) => (
+                  <tr key={p.id} className="hover:bg-zinc-950/60">
+                    <td className="py-2.5 font-semibold text-white">
+                      <Link
+                        href={`/hr/${p.id}`}
+                        className="hover:text-orange-400 transition"
+                      >
+                        {p.fullName}
+                      </Link>
                     </td>
-                    <td className="py-3 text-zinc-400">{s.jobTitle}</td>
-                    <td className="py-3">{formatEgp(s.baseSalary)}</td>
-                    <td className="py-3 text-amber-400">
-                      {formatEgp(s.advances)}
+                    <td className="py-2.5 text-zinc-400">{p.jobTitle}</td>
+                    <td className="py-2.5">{formatEgp(p.baseSalary)}</td>
+                    <td className="py-2.5 text-emerald-400">{formatEgp(p.bonuses)}</td>
+                    <td className="py-2.5 text-amber-400">{formatEgp(p.advances)}</td>
+                    <td className="py-2.5 text-rose-400">{formatEgp(p.deductions)}</td>
+                    <td className="py-2.5 font-bold text-white">
+                      {formatEgp(p.netPayable)}
                     </td>
-                    <td className="py-3 text-emerald-400">
-                      {formatEgp(s.bonuses)}
-                    </td>
-                    <td className="py-3 text-rose-400">
-                      {formatEgp(s.deductions)}
-                    </td>
-                    <td className="py-3 font-bold text-white">
-                      {formatEgp(s.netPayable)}
+                    <td className="py-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <Link href={`/hr/${p.id}`}>
+                          <Button size="sm" variant="outline" title="صفحة الموظف والتفاصيل">
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>التفاصيل</span>
+                          </Button>
+                        </Link>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => openEditStaff(p.id)}
+                          title="تعديل"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => setDeleteStaffTarget(p)}
+                          title="حذف"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -158,40 +239,29 @@ export default function HrPage() {
         )}
       </Card>
 
-      {/* Add Staff Modal */}
       <Modal
         open={staffModalOpen}
         onClose={() => setStaffModalOpen(false)}
-        title="إضافة موظف جديد"
-        subtitle="أدخل بيانات الموظف والراتب الأساسي الشهري"
-        maxWidth="max-w-lg"
+        title={editingStaff ? `تعديل بيانات: ${editingStaff.fullName}` : 'إضافة موظف جديد'}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="الاسم الكامل">
-            <Input
-              placeholder="مثال: محمود مصطفى"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-            />
+            <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </Field>
-          <Field label="رقم الهاتف">
+          <Field label="الهاتف">
             <Input
-              placeholder="010..."
+              dir="ltr"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => setPhone(e.target.value.replace(/[^0-9+\s-]/g, ''))}
             />
           </Field>
           <Field label="المسمى الوظيفي">
-            <Input
-              placeholder="مسؤول استقبال"
-              value={jobTitle}
-              onChange={(e) => setJobTitle(e.target.value)}
-            />
+            <Input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
           </Field>
           <Field label="الراتب الأساسي (ج.م)">
             <Input
               type="number"
-              value={baseSalary || ''}
+              value={baseSalary}
               onChange={(e) => setBaseSalary(Number(e.target.value))}
             />
           </Field>
@@ -201,37 +271,31 @@ export default function HrPage() {
             إلغاء
           </Button>
           <Button
-            onClick={() => addStaff.mutate()}
-            disabled={!fullName || !phone || addStaff.isPending}
+            onClick={() => saveStaff.mutate()}
+            disabled={!fullName || !jobTitle || saveStaff.isPending}
           >
-            {addStaff.isPending ? 'جاري الحفظ...' : 'إضافة الموظف'}
+            {saveStaff.isPending ? 'جاري الحفظ...' : 'حفظ الموظف'}
           </Button>
         </div>
       </Modal>
 
-      {/* Adjustment Modal */}
       <Modal
         open={adjModalOpen}
         onClose={() => setAdjModalOpen(false)}
-        title="تسجيل سلفة / مكافأة / خصم"
-        subtitle="تُسجل تلقائياً في مسير الرواتب للشهر الحالي"
-        maxWidth="max-w-lg"
+        title="تسجيل سلفة / خصم / مكافأة"
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="الموظف">
-            <Select
-              value={adjStaffId}
-              onChange={(e) => setAdjStaffId(e.target.value)}
-            >
+            <Select value={adjStaffId} onChange={(e) => setAdjStaffId(e.target.value)}>
               <option value="">اختر الموظف...</option>
-              {payroll.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.fullName}
+              {payroll.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="نوع الحركة">
+          <Field label="النوع">
             <Select
               value={adjType}
               onChange={(e) =>
@@ -246,16 +310,15 @@ export default function HrPage() {
           <Field label="المبلغ (ج.م)">
             <Input
               type="number"
-              value={adjAmount || ''}
+              value={adjAmount}
               onChange={(e) => setAdjAmount(Number(e.target.value))}
             />
           </Field>
-          <Field label="السبب / ملاحظات">
-            <Input
-              placeholder="مثال: سلفة منتصف الشهر"
-              value={adjReason}
-              onChange={(e) => setAdjReason(e.target.value)}
-            />
+          <Field label="التاريخ">
+            <DatePicker className="w-full" value={adjDate} onChange={setAdjDate} />
+          </Field>
+          <Field label="السبب" className="sm:col-span-2">
+            <Input value={adjReason} onChange={(e) => setAdjReason(e.target.value)} />
           </Field>
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
@@ -266,10 +329,19 @@ export default function HrPage() {
             onClick={() => addAdjustment.mutate()}
             disabled={!adjStaffId || adjAmount <= 0 || addAdjustment.isPending}
           >
-            {addAdjustment.isPending ? 'جاري التسجيل...' : 'تأكيد الحركة'}
+            تسجيل
           </Button>
         </div>
       </Modal>
+
+      <ConfirmModal
+        open={Boolean(deleteStaffTarget)}
+        onClose={() => setDeleteStaffTarget(null)}
+        onConfirm={() => deleteStaffTarget && deleteStaff.mutate(deleteStaffTarget.id)}
+        loading={deleteStaff.isPending}
+        title="تأكيد حذف الموظف"
+        message={`هل أنت متأكد من حذف الموظف "${deleteStaffTarget?.fullName}" وكافة سلفه وخصوماته نهائياً؟`}
+      />
     </DashboardShell>
   );
 }

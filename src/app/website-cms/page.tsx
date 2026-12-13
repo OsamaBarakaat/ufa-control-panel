@@ -14,7 +14,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
-import { ImageUploadField } from '@/components/image-upload';
+import {
+  ImageUploadField,
+  MultiImageUploadField,
+  VideoUploadField,
+  resolveMediaPreviewUrl,
+} from '@/components/image-upload';
 import {
   Badge,
   Button,
@@ -399,7 +404,7 @@ export default function WebsiteCmsPage() {
                       {p.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={p.imageUrl}
+                          src={resolveMediaPreviewUrl(p.imageUrl)}
                           alt={p.nameAr}
                           className="h-full w-full object-cover"
                         />
@@ -470,33 +475,27 @@ export default function WebsiteCmsPage() {
                 <span>حفظ ميديا الهيرو والمؤسس</span>
               </Button>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Field label="رابط فيديو الهيرو الرئيسي">
-                <Input
-                  dir="ltr"
-                  value={heroVideoUrl}
-                  onChange={(e) => setHeroVideoUrl(e.target.value)}
-                />
-              </Field>
-              <Field label="صورة غلاف الهيرو (Poster)">
-                <ImageUploadField
-                  value={heroPosterUrl}
-                  onChange={setHeroPosterUrl}
-                />
-              </Field>
-              <Field label="صورة كابتن عجمي الرئيسية">
-                <ImageUploadField
-                  value={agamyPhotoUrl}
-                  onChange={setAgamyPhotoUrl}
-                />
-              </Field>
-              <Field label="رابط فيديو كابتن عجمي">
-                <Input
-                  dir="ltr"
-                  value={agamyVideoUrl}
-                  onChange={(e) => setAgamyVideoUrl(e.target.value)}
-                />
-              </Field>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <VideoUploadField
+                label="فيديو الهيرو الرئيسي"
+                value={heroVideoUrl}
+                onChange={setHeroVideoUrl}
+              />
+              <ImageUploadField
+                label="صورة غلاف الهيرو (Poster)"
+                value={heroPosterUrl}
+                onChange={setHeroPosterUrl}
+              />
+              <VideoUploadField
+                label="فيديو كابتن عجمي التدريبي"
+                value={agamyVideoUrl}
+                onChange={setAgamyVideoUrl}
+              />
+              <ImageUploadField
+                label="صورة كابتن عجمي الرئيسية"
+                value={agamyPhotoUrl}
+                onChange={setAgamyPhotoUrl}
+              />
             </div>
           </Card>
 
@@ -879,33 +878,24 @@ export default function WebsiteCmsPage() {
                   }
                 />
               </Field>
-              <Field label="فيديو البرنامج (رابط الفيديو التلقائي)" className="md:col-span-2">
-                <Input
-                  dir="ltr"
-                  placeholder="/videos/intro1.mp4"
-                  value={editingProgram.videoUrl ?? ''}
-                  onChange={(e) =>
-                    setEditingProgram({ ...editingProgram, videoUrl: e.target.value })
+              <div className="md:col-span-2">
+                <VideoUploadField
+                  label="فيديو البرنامج (يشتغل تلقائياً في بداية الصفحة)"
+                  value={editingProgram.videoUrl}
+                  onChange={(url) =>
+                    setEditingProgram({ ...editingProgram, videoUrl: url })
                   }
                 />
-              </Field>
-              <Field label="معرض صور البرنامج (رابط صورة في كل سطر)" className="md:col-span-2">
-                <Textarea
-                  dir="ltr"
-                  rows={3}
-                  placeholder="/images/kids.jpg&#10;/images/program-kids.jpg"
-                  value={(editingProgram.galleryJson ?? []).join('\n')}
-                  onChange={(e) =>
-                    setEditingProgram({
-                      ...editingProgram,
-                      galleryJson: e.target.value
-                        .split('\n')
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    })
+              </div>
+              <div className="md:col-span-2">
+                <MultiImageUploadField
+                  label="معرض صور البرنامج"
+                  values={editingProgram.galleryJson ?? []}
+                  onChange={(urls) =>
+                    setEditingProgram({ ...editingProgram, galleryJson: urls })
                   }
                 />
-              </Field>
+              </div>
               <Field label="الوصف (عربي)" className="md:col-span-2">
                 <Textarea
                   value={editingProgram.shortDescriptionAr ?? ''}
