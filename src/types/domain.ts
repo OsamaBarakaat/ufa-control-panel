@@ -58,6 +58,7 @@ export interface Coach {
   imageUrl?: string;
   videoUrl?: string;
   galleryJson?: string[];
+  user?: { id: string; email: string; isActive: boolean } | null;
   _count?: { trainees: number; subscriptions: number };
 }
 

@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Edit2,
+  Eye,
+  EyeOff,
   FileText,
   Lock,
   Plus,
@@ -82,6 +84,10 @@ export default function CoachesPage() {
   const qc = useQueryClient();
   const [selectedCoachId, setSelectedCoachId] = useState<string | null>(null);
   const [modalCoach, setModalCoach] = useState<Partial<Coach> | null>(null);
+  const [coachEmail, setCoachEmail] = useState('');
+  const [coachPassword, setCoachPassword] = useState('');
+  const [showCoachPassword, setShowCoachPassword] = useState(false);
+  const [coachError, setCoachError] = useState('');
   const [toggleTarget, setToggleTarget] = useState<Coach | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Coach | null>(null);
   const [deleteMode, setDeleteMode] = useState<'transfer_coach' | 'transfer_agamy' | 'unassigned'>('transfer_agamy');
@@ -145,10 +151,16 @@ export default function CoachesPage() {
         phone: modalCoach.phone,
       };
       if (modalCoach.id) {
-        await apiClient.patch(`/coaches/${modalCoach.id}`, payload);
+        await apiClient.patch(`/coaches/${modalCoach.id}`, {
+          ...payload,
+          ...(coachEmail.trim() ? { email: coachEmail.trim() } : {}),
+          ...(coachPassword.trim() ? { password: coachPassword.trim() } : {}),
+        });
       } else {
         await apiClient.post('/coaches', {
           ...payload,
+          email: coachEmail.trim(),
+          password: coachPassword.trim(),
           slug:
             modalCoach.slug ||
             (modalCoach.nameEn ?? 'coach').toLowerCase().replace(/\s+/g, '-'),
@@ -157,7 +169,18 @@ export default function CoachesPage() {
     },
     onSuccess: () => {
       setModalCoach(null);
+      setCoachEmail('');
+      setCoachPassword('');
+      setCoachError('');
       qc.invalidateQueries({ queryKey: ['coaches'] });
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string | string[] } } })
+          ?.response?.data?.message;
+      setCoachError(
+        Array.isArray(msg) ? msg.join(' • ') : msg || 'تعذر حفظ بيانات المدرب',
+      );
     },
   });
 
@@ -214,14 +237,18 @@ export default function CoachesPage() {
       subtitle="إدارة المدربين، نظام المحاسبة (عمولة أو مرتب)، وتسوية المستحقات"
       actions={
         <Button
-          onClick={() =>
+          onClick={() => {
+            setCoachEmail('');
+            setCoachPassword('');
+            setShowCoachPassword(false);
+            setCoachError('');
             setModalCoach({
               discipline: 'MMA',
               compensationType: 'COMMISSION',
               commissionPercent: 50,
               monthlySalary: 0,
-            })
-          }
+            });
+          }}
         >
           <Plus className="h-4 w-4" />
           <span>إضافة مدرب</span>
@@ -291,7 +318,13 @@ export default function CoachesPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => setModalCoach(c)}
+                    onClick={() => {
+                      setCoachEmail(c.user?.email ?? '');
+                      setCoachPassword('');
+                      setShowCoachPassword(false);
+                      setCoachError('');
+                      setModalCoach(c);
+                    }}
                   >
                     <Edit2 className="h-3.5 w-3.5" />
                     <span>تعديل</span>
@@ -594,6 +627,68 @@ export default function CoachesPage() {
                   }
                 />
               </Field>
+              <div className="md:col-span-2 rounded-xl border border-orange-500/25 bg-orange-500/5 p-3.5 space-y-3">
+                <div>
+                  <p className="text-xs font-bold text-orange-400">
+                    بيانات دخول المدرب للنظام
+                  </p>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    {modalCoach.id
+                      ? 'يمكنك تعديل البريد الإلكتروني أو كتابة كلمة مرور جديدة لتغييرها'
+                      : 'مطلوبة ليتمكن المدرب من تسجيل الدخول ومتابعة متدربيه ومستحقاته'}
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <Field
+                    label={
+                      modalCoach.id
+                        ? 'البريد الإلكتروني للدخول'
+                        : 'البريد الإلكتروني للدخول *'
+                    }
+                  >
+                    <Input
+                      type="email"
+                      dir="ltr"
+                      placeholder="coach@ufa-egypt.com"
+                      value={coachEmail}
+                      onChange={(e) => setCoachEmail(e.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label={
+                      modalCoach.id
+                        ? 'كلمة المرور الجديدة (اتركها فارغة للإبقاء)'
+                        : 'كلمة المرور * (6 أحرف على الأقل)'
+                    }
+                  >
+                    <div className="relative">
+                      <Input
+                        type={showCoachPassword ? 'text' : 'password'}
+                        dir="ltr"
+                        placeholder="••••••••"
+                        value={coachPassword}
+                        onChange={(e) => setCoachPassword(e.target.value)}
+                        className="pl-9"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowCoachPassword((v) => !v)}
+                        aria-label={
+                          showCoachPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'
+                        }
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                      >
+                        {showCoachPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </Field>
+                </div>
+              </div>
+
               <div className="md:col-span-2">
                 <VideoUploadField
                   label="فيديو التدريب (لصفحة الكابتن على الموقع)"
@@ -609,14 +704,26 @@ export default function CoachesPage() {
                 />
               </div>
             </div>
+            {coachError ? (
+              <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+                {coachError}
+              </div>
+            ) : null}
             <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
               <Button variant="ghost" onClick={() => setModalCoach(null)}>
                 إلغاء
               </Button>
               <Button
-                onClick={() => saveCoach.mutate()}
+                onClick={() => {
+                  setCoachError('');
+                  saveCoach.mutate();
+                }}
                 disabled={
-                  saveCoach.isPending || !modalCoach.nameAr || !modalCoach.nameEn
+                  saveCoach.isPending ||
+                  !modalCoach.nameAr ||
+                  !modalCoach.nameEn ||
+                  (!modalCoach.id &&
+                    (!coachEmail.trim() || coachPassword.trim().length < 6))
                 }
               >
                 {saveCoach.isPending ? 'جاري الحفظ...' : 'حفظ المدرب'}
