@@ -452,7 +452,6 @@ export default function WebsiteCmsPage() {
                         <Badge tone={p.isPublished ? 'success' : 'warning'}>
                           {p.isPublished ? 'منشور' : 'مسودة'}
                         </Badge>
-                        {p.videoUrl ? <Badge tone="info">فيديو</Badge> : null}
                       </div>
                       <div className="absolute bottom-3 right-3 left-3">
                         <p className="text-base font-bold text-white">{p.nameAr}</p>
@@ -1073,15 +1072,6 @@ export default function WebsiteCmsPage() {
                   }
                 />
               </Field>
-              <div className="md:col-span-2">
-                <VideoUploadField
-                  label="فيديو البرنامج (يشتغل تلقائياً في بداية الصفحة)"
-                  value={editingProgram.videoUrl}
-                  onChange={(url) =>
-                    setEditingProgram({ ...editingProgram, videoUrl: url })
-                  }
-                />
-              </div>
               <div className="md:col-span-2">
                 <MultiImageUploadField
                   label="معرض صور البرنامج"
