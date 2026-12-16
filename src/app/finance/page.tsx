@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Plus } from 'lucide-react';
+import { Calendar, Plus, Search } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
 import { DatePicker } from '@/components/date-picker';
 import {
@@ -12,6 +12,8 @@ import {
   Input,
   ListSkeleton,
   Modal,
+  paginate,
+  Pagination,
   Select,
   StatCard,
 } from '@/components/ui';
@@ -31,6 +33,8 @@ export default function FinancePage() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [expModalOpen, setExpModalOpen] = useState(false);
+  const [expSearch, setExpSearch] = useState('');
+  const [expPage, setExpPage] = useState(1);
 
   useEffect(() => {
     const today = toIsoDate(new Date());
@@ -97,6 +101,21 @@ export default function FinancePage() {
       return data;
     },
   });
+
+  const filteredExpenses = useMemo(() => {
+    const q = expSearch.trim().toLowerCase();
+    if (!q) return expenses;
+    return expenses.filter(
+      (e) =>
+        e.title.toLowerCase().includes(q) ||
+        e.category.toLowerCase().includes(q),
+    );
+  }, [expenses, expSearch]);
+
+  const paginatedExpenses = useMemo(
+    () => paginate(filteredExpenses, expPage),
+    [filteredExpenses, expPage],
+  );
 
   const addExpense = useMutation({
     mutationFn: async () => {
@@ -226,32 +245,68 @@ export default function FinancePage() {
       </Card>
 
       <Card className="space-y-3">
-        <h2 className="font-bold text-white">سجل المصروفات الأخيرة</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-bold text-white">سجل المصروفات</h2>
+          <div className="flex items-center gap-2">
+            <div className="relative w-64">
+              <Search className="h-4 w-4 text-zinc-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                className="pr-9"
+                placeholder="بحث في المصروفات..."
+                value={expSearch}
+                onChange={(e) => {
+                  setExpSearch(e.target.value);
+                  setExpPage(1);
+                }}
+              />
+            </div>
+            {expSearch ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setExpSearch('');
+                  setExpPage(1);
+                }}
+              >
+                إعادة ضبط
+              </Button>
+            ) : null}
+          </div>
+        </div>
         {expLoading ? (
           <ListSkeleton count={4} />
-        ) : expenses.length === 0 ? (
+        ) : filteredExpenses.length === 0 ? (
           <p className="text-sm text-zinc-400 py-6 text-center">
-            لا توجد مصروفات مسجلة.
+            لا توجد مصروفات مطابقة.
           </p>
         ) : (
-          <div className="space-y-2">
-            {expenses.map((e) => (
-              <div
-                key={e.id}
-                className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm"
-              >
-                <div>
-                  <span className="font-medium text-white">{e.title}</span>
-                  <span className="mr-2 text-xs text-zinc-400">
-                    ({e.category} • {formatDateAr(e.incurredAt)})
+          <>
+            <div className="space-y-2">
+              {paginatedExpenses.items.map((e) => (
+                <div
+                  key={e.id}
+                  className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm"
+                >
+                  <div>
+                    <span className="font-medium text-white">{e.title}</span>
+                    <span className="mr-2 text-xs text-zinc-400">
+                      ({e.category} • {formatDateAr(e.incurredAt)})
+                    </span>
+                  </div>
+                  <span className="font-bold text-rose-400">
+                    -{formatEgp(e.amount)}
                   </span>
                 </div>
-                <span className="font-bold text-rose-400">
-                  -{formatEgp(e.amount)}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            <Pagination
+              page={paginatedExpenses.currentPage}
+              totalItems={filteredExpenses.length}
+              onPageChange={setExpPage}
+            />
+          </>
         )}
       </Card>
 

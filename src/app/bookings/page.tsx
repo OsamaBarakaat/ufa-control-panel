@@ -1,9 +1,19 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Search } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
-import { Badge, Card, ListSkeleton, Select } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  ListSkeleton,
+  paginate,
+  Pagination,
+  Select,
+} from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { formatDateAr } from '@/lib/formatters';
 import type { BookingRequest, BookingStatus } from '@/types/domain';
@@ -18,6 +28,9 @@ const STATUS_LABELS: Record<BookingStatus, string> = {
 
 export default function BookingsPage() {
   const qc = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<BookingStatus | 'ALL'>('ALL');
+  const [page, setPage] = useState(1);
 
   const { data: bookings = [], isLoading } = useQuery({
     queryKey: ['bookings'],
@@ -26,6 +39,25 @@ export default function BookingsPage() {
       return data;
     },
   });
+
+  const filteredBookings = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return bookings.filter((b) => {
+      if (statusFilter !== 'ALL' && b.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        b.athleteName.toLowerCase().includes(q) ||
+        b.phone.includes(q) ||
+        b.programLabel.toLowerCase().includes(q) ||
+        (b.notes ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [bookings, search, statusFilter]);
+
+  const paginatedBookings = useMemo(
+    () => paginate(filteredBookings, page),
+    [filteredBookings, page],
+  );
 
   const updateStatus = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: BookingStatus }) => {
@@ -39,15 +71,61 @@ export default function BookingsPage() {
       title="طلبات الحجز من الموقع"
       subtitle="متابعة طلبات الحصة التجريبية المجانية والتدريب الخاص 1-on-1"
     >
-      <Card className="space-y-3">
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="h-4 w-4 text-zinc-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
+              className="pr-10"
+              placeholder="ابحث بالاسم أو الهاتف أو البرنامج..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          <Select
+            className="w-44"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as BookingStatus | 'ALL');
+              setPage(1);
+            }}
+          >
+            <option value="ALL">كل الحالات</option>
+            {Object.entries(STATUS_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </Select>
+          {(search || statusFilter !== 'ALL') ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSearch('');
+                setStatusFilter('ALL');
+                setPage(1);
+              }}
+            >
+              إعادة ضبط
+            </Button>
+          ) : null}
+        </div>
+
         {isLoading ? (
           <ListSkeleton count={4} />
-        ) : bookings.length === 0 ? (
+        ) : filteredBookings.length === 0 ? (
           <p className="text-sm text-zinc-400 text-center py-6">
-            لا توجد حجوزات حتى الآن.
+            لا توجد حجوزات مطابقة حالياً.
           </p>
         ) : (
-          bookings.map((b) => (
+          <>
+            <div className="space-y-3">
+              {paginatedBookings.items.map((b) => (
             <div
               key={b.id}
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-4"
@@ -95,7 +173,14 @@ export default function BookingsPage() {
                 ))}
               </Select>
             </div>
-          ))
+              ))}
+            </div>
+            <Pagination
+              page={paginatedBookings.currentPage}
+              totalItems={filteredBookings.length}
+              onPageChange={setPage}
+            />
+          </>
         )}
       </Card>
     </DashboardShell>

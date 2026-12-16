@@ -12,6 +12,8 @@ import {
   Input,
   ListSkeleton,
   Modal,
+  paginate,
+  Pagination,
   Select,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
@@ -55,6 +57,7 @@ export default function TraineesPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TraineeFilter>('ALL');
+  const [page, setPage] = useState(1);
   const [showAddModal, setShowAddModal] = useState(false);
 
   const [fullName, setFullName] = useState('');
@@ -64,6 +67,7 @@ export default function TraineesPage() {
   const [ownershipType, setOwnershipType] =
     useState<OwnershipType>('ACADEMY_DIRECT');
   const [coachId, setCoachId] = useState('');
+  const [coachTrackId, setCoachTrackId] = useState('');
   const [traineeNotes, setTraineeNotes] = useState('');
   const [includeSub, setIncludeSub] = useState(true);
   const [addSubSessions, setAddSubSessions] = useState(8);
@@ -80,6 +84,7 @@ export default function TraineesPage() {
   const [subOwnership, setSubOwnership] =
     useState<OwnershipType>('ACADEMY_DIRECT');
   const [subCoachId, setSubCoachId] = useState('');
+  const [subCoachTrackId, setSubCoachTrackId] = useState('');
   const [totalSessions, setTotalSessions] = useState(12);
   const [subStartDate, setSubStartDate] = useState('');
   const [subExpiresAt, setSubExpiresAt] = useState('');
@@ -177,6 +182,11 @@ export default function TraineesPage() {
     });
   }, [trainees, statusFilter]);
 
+  const paginatedTrainees = useMemo(
+    () => paginate(filteredTrainees, page),
+    [filteredTrainees, page],
+  );
+
   const invalidateAllRelated = () => {
     qc.invalidateQueries({ queryKey: ['trainees'] });
     qc.invalidateQueries({ queryKey: ['expiring-soon'] });
@@ -201,6 +211,10 @@ export default function TraineesPage() {
               ownershipType,
               coachId:
                 ownershipType === 'COACH_AFFILIATED' ? coachId : undefined,
+              coachTrackId:
+                ownershipType === 'COACH_AFFILIATED' && coachTrackId
+                  ? coachTrackId
+                  : undefined,
               totalSessions: Number(addSubSessions),
               startDate: addSubStartDate
                 ? new Date(`${addSubStartDate}T00:00:00`).toISOString()
@@ -222,6 +236,7 @@ export default function TraineesPage() {
       setPhone('');
       setWhatsappPhone('');
       setTraineeNotes('');
+      setCoachTrackId('');
       setAddSubNotes('');
       setAddError('');
       invalidateAllRelated();
@@ -241,6 +256,10 @@ export default function TraineesPage() {
         traineeId: subTarget.id,
         ownershipType: subOwnership,
         coachId: subOwnership === 'COACH_AFFILIATED' ? subCoachId : undefined,
+        coachTrackId:
+          subOwnership === 'COACH_AFFILIATED' && subCoachTrackId
+            ? subCoachTrackId
+            : undefined,
         totalSessions: Number(totalSessions),
         startDate: subStartDate
           ? new Date(`${subStartDate}T00:00:00`).toISOString()
@@ -256,6 +275,7 @@ export default function TraineesPage() {
     },
     onSuccess: () => {
       setSubTarget(null);
+      setSubCoachTrackId('');
       setSubNotes('');
       setSubError('');
       invalidateAllRelated();
@@ -316,14 +336,33 @@ export default function TraineesPage() {
       }
     >
       <Card className="space-y-4">
-        <div className="relative">
-          <Search className="absolute right-3.5 top-3 h-4 w-4 text-zinc-500" />
-          <Input
-            className="pr-10"
-            placeholder="ابحث بالاسم أو الهاتف أو الكود الرقمي..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[240px]">
+            <Search className="absolute right-3.5 top-3 h-4 w-4 text-zinc-500" />
+            <Input
+              className="pr-10"
+              placeholder="ابحث بالاسم أو الهاتف أو الكود الرقمي..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          {(search || statusFilter !== 'ALL') ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSearch('');
+                setStatusFilter('ALL');
+                setPage(1);
+              }}
+            >
+              إعادة ضبط
+            </Button>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -350,7 +389,10 @@ export default function TraineesPage() {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setStatusFilter(tab.key)}
+                onClick={() => {
+                  setStatusFilter(tab.key);
+                  setPage(1);
+                }}
                 className={`rounded-xl px-3.5 py-1.5 text-xs font-medium transition cursor-pointer border ${
                   active
                     ? 'bg-orange-500 text-zinc-950 border-orange-500 font-semibold'
@@ -370,8 +412,9 @@ export default function TraineesPage() {
             لا توجد نتائج مطابقة.
           </p>
         ) : (
-          <div className="space-y-3">
-            {filteredTrainees.map((t) => {
+          <>
+            <div className="space-y-3">
+              {paginatedTrainees.items.map((t) => {
               const subs = t.subscriptions ?? [];
               return (
                 <div
@@ -496,7 +539,13 @@ export default function TraineesPage() {
                 </div>
               );
             })}
-          </div>
+            </div>
+            <Pagination
+              page={paginatedTrainees.currentPage}
+              totalItems={filteredTrainees.length}
+              onPageChange={setPage}
+            />
+          </>
         )}
       </Card>
 
@@ -563,19 +612,41 @@ export default function TraineesPage() {
               </Select>
             </Field>
             {ownershipType === 'COACH_AFFILIATED' ? (
-              <Field label="اختر الكابتن *">
-                <Select
-                  value={coachId}
-                  onChange={(e) => setCoachId(e.target.value)}
-                >
-                  <option value="">اختر الكابتن...</option>
-                  {coaches.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nameAr}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              <>
+                <Field label="اختر الكابتن *">
+                  <Select
+                    value={coachId}
+                    onChange={(e) => {
+                      setCoachId(e.target.value);
+                      setCoachTrackId('');
+                    }}
+                  >
+                    <option value="">اختر الكابتن...</option>
+                    {coaches.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nameAr}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {(coaches.find((c) => c.id === coachId)?.tracks?.length ?? 0) > 0 ? (
+                  <Field label="برنامج / حساب الكابتن (اختياري)">
+                    <Select
+                      value={coachTrackId}
+                      onChange={(e) => setCoachTrackId(e.target.value)}
+                    >
+                      <option value="">الحساب العام للكابتن</option>
+                      {coaches
+                        .find((c) => c.id === coachId)
+                        ?.tracks?.map((tr) => (
+                          <option key={tr.id} value={tr.id}>
+                            {tr.nameAr}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                ) : null}
+              </>
             ) : (
               <Field label="ملاحظات المتدرب (اختياري)">
                 <Input
@@ -778,19 +849,41 @@ export default function TraineesPage() {
             </Field>
 
             {subOwnership === 'COACH_AFFILIATED' ? (
-              <Field label="الكابتن المسؤول عن هذا الاشتراك">
-                <Select
-                  value={subCoachId}
-                  onChange={(e) => setSubCoachId(e.target.value)}
-                >
-                  <option value="">اختر الكابتن...</option>
-                  {coaches.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nameAr}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              <>
+                <Field label="الكابتن المسؤول عن هذا الاشتراك">
+                  <Select
+                    value={subCoachId}
+                    onChange={(e) => {
+                      setSubCoachId(e.target.value);
+                      setSubCoachTrackId('');
+                    }}
+                  >
+                    <option value="">اختر الكابتن...</option>
+                    {coaches.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nameAr}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {(coaches.find((c) => c.id === subCoachId)?.tracks?.length ?? 0) > 0 ? (
+                  <Field label="برنامج / حساب الكابتن">
+                    <Select
+                      value={subCoachTrackId}
+                      onChange={(e) => setSubCoachTrackId(e.target.value)}
+                    >
+                      <option value="">الحساب العام للكابتن</option>
+                      {coaches
+                        .find((c) => c.id === subCoachId)
+                        ?.tracks?.map((tr) => (
+                          <option key={tr.id} value={tr.id}>
+                            {tr.nameAr}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                ) : null}
+              </>
             ) : null}
           </div>
 

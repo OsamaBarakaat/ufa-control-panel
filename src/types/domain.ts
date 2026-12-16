@@ -46,6 +46,20 @@ export interface AuthUser {
 
 export type CoachCompensationType = 'COMMISSION' | 'SALARY' | 'BOTH' | 'PER_SESSION';
 
+export interface CoachTrack {
+  id: string;
+  coachId: string;
+  nameAr: string;
+  nameEn?: string | null;
+  discipline?: Discipline | null;
+  compensationType: CoachCompensationType;
+  commissionPercent: number | string;
+  monthlySalary: number | string;
+  sessionRate: number | string;
+  unsettledSessionsCount: number;
+  isActive: boolean;
+}
+
 export interface Coach {
   id: string;
   slug: string;
@@ -57,6 +71,7 @@ export interface Coach {
   commissionPercent: number | string;
   monthlySalary: number | string;
   sessionRate?: number | string;
+  unsettledSessionsCount?: number;
   isActive: boolean;
   showOnWebsite: boolean;
   websiteOrder: number;
@@ -69,6 +84,7 @@ export interface Coach {
   videoUrl?: string;
   galleryJson?: string[];
   user?: { id: string; email: string; isActive: boolean } | null;
+  tracks?: CoachTrack[];
   _count?: { trainees: number; subscriptions: number };
 }
 
@@ -118,6 +134,8 @@ export interface Subscription {
   ownershipType: OwnershipType;
   coachId?: string | null;
   coach?: { id: string; nameEn: string; nameAr: string } | null;
+  coachTrackId?: string | null;
+  coachTrack?: { id: string; nameAr: string; nameEn?: string | null } | null;
   commissionPercent: number | string;
   totalSessions: number;
   remainingSessions: number;
@@ -143,6 +161,8 @@ export interface Trainee {
   ownershipType: OwnershipType;
   coachId?: string | null;
   coach?: { id: string; nameEn: string; nameAr: string } | null;
+  coachTrackId?: string | null;
+  coachTrack?: { id: string; nameAr: string; nameEn?: string | null } | null;
   notes?: string;
   isActive: boolean;
   subscriptions?: Subscription[];

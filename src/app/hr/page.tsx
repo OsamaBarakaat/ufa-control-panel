@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit2, Eye, Plus, Trash2, Wallet } from 'lucide-react';
+import { Edit2, Eye, Plus, Search, Trash2, Wallet } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
 import { DatePicker } from '@/components/date-picker';
 import {
@@ -13,6 +13,8 @@ import {
   Field,
   Input,
   Modal,
+  paginate,
+  Pagination,
   Select,
   TableSkeleton,
 } from '@/components/ui';
@@ -41,6 +43,8 @@ interface StaffRow {
 
 export default function HrPage() {
   const qc = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [staffModalOpen, setStaffModalOpen] = useState(false);
   const [editingStaff, setEditingStaff] = useState<StaffRow | null>(null);
   const [deleteStaffTarget, setDeleteStaffTarget] = useState<PayrollRow | null>(null);
@@ -64,6 +68,21 @@ export default function HrPage() {
       return data;
     },
   });
+
+  const filteredPayroll = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return payroll;
+    return payroll.filter(
+      (p) =>
+        p.fullName.toLowerCase().includes(q) ||
+        p.jobTitle.toLowerCase().includes(q),
+    );
+  }, [payroll, search]);
+
+  const paginatedPayroll = useMemo(
+    () => paginate(filteredPayroll, page),
+    [filteredPayroll, page],
+  );
 
   const { data: staffList = [] } = useQuery({
     queryKey: ['hr-staff'],
@@ -166,28 +185,58 @@ export default function HrPage() {
       }
     >
       <Card className="space-y-3">
-        <h2 className="font-bold text-white">كشف الرواتب الشهري</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-bold text-white">كشف الرواتب الشهري</h2>
+          <div className="flex items-center gap-2">
+            <div className="relative w-64">
+              <Search className="h-4 w-4 text-zinc-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                className="pr-9"
+                placeholder="بحث باسم الموظف أو الوظيفة..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
+            {search ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setSearch('');
+                  setPage(1);
+                }}
+              >
+                إعادة ضبط
+              </Button>
+            ) : null}
+          </div>
+        </div>
         {isLoading ? (
           <TableSkeleton rows={5} cols={8} />
-        ) : payroll.length === 0 ? (
-          <p className="text-sm text-zinc-500">لا يوجد موظفون مسجلون بعد.</p>
+        ) : filteredPayroll.length === 0 ? (
+          <p className="text-sm text-zinc-500">لا توجد نتائج مطابقة.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-right">
-              <thead className="border-b border-zinc-800 text-xs text-zinc-400">
-                <tr>
-                  <th className="py-2.5">الموظف</th>
-                  <th className="py-2.5">الوظيفة</th>
-                  <th className="py-2.5">الراتب الأساسي</th>
-                  <th className="py-2.5">مكافآت</th>
-                  <th className="py-2.5">سلف</th>
-                  <th className="py-2.5">خصومات</th>
-                  <th className="py-2.5">الصافي المستحق</th>
-                  <th className="py-2.5">إجراءات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800">
-                {payroll.map((p) => (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-right">
+                <thead className="border-b border-zinc-800 text-xs text-zinc-400">
+                  <tr>
+                    <th className="py-2.5">الموظف</th>
+                    <th className="py-2.5">الوظيفة</th>
+                    <th className="py-2.5">الراتب الأساسي</th>
+                    <th className="py-2.5">مكافآت</th>
+                    <th className="py-2.5">سلف</th>
+                    <th className="py-2.5">خصومات</th>
+                    <th className="py-2.5">الصافي المستحق</th>
+                    <th className="py-2.5">إجراءات</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800">
+                  {paginatedPayroll.items.map((p) => (
                   <tr key={p.id} className="hover:bg-zinc-950/60">
                     <td className="py-2.5 font-semibold text-white">
                       <Link
@@ -233,9 +282,15 @@ export default function HrPage() {
                     </td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={paginatedPayroll.currentPage}
+              totalItems={filteredPayroll.length}
+              onPageChange={setPage}
+            />
+          </>
         )}
       </Card>
 

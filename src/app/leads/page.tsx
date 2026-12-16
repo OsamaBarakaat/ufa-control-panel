@@ -28,6 +28,8 @@ import {
   Input,
   ListSkeleton,
   Modal,
+  paginate,
+  Pagination,
   Select,
   StatCard,
   Textarea,
@@ -165,6 +167,7 @@ export default function LeadsPage() {
   const [filterTab, setFilterTab] = useState<'ALL' | 'DUE' | LeadStatus>('ALL');
   const [sourceFilter, setSourceFilter] = useState<LeadSource | 'ALL'>('ALL');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
 
   // Create / Edit Modal
   const [formOpen, setFormOpen] = useState(false);
@@ -214,6 +217,11 @@ export default function LeadsPage() {
       return data;
     },
   });
+
+  const paginatedLeads = useMemo(
+    () => paginate(leads, page),
+    [leads, page],
+  );
 
   const invalidateLeads = () => {
     qc.invalidateQueries({ queryKey: ['leads'] });
@@ -416,7 +424,10 @@ export default function LeadsPage() {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setFilterTab(tab.key)}
+                onClick={() => {
+                  setFilterTab(tab.key);
+                  setPage(1);
+                }}
                 className={`rounded-xl px-3.5 py-1.5 text-xs font-medium transition cursor-pointer border ${
                   active
                     ? 'bg-orange-500 text-zinc-950 border-orange-500 font-semibold'
@@ -434,24 +445,46 @@ export default function LeadsPage() {
             <Search className="h-4 w-4 text-zinc-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="ابحث بالاسم أو رقم الهاتف أو الملاحظات..."
               className="pr-10"
             />
           </div>
-          <Select
-            value={sourceFilter}
-            onChange={(e) =>
-              setSourceFilter(e.target.value as LeadSource | 'ALL')
-            }
-          >
-            <option value="ALL">كل مصادر التواصل</option>
-            {Object.entries(LEAD_SOURCE_LABELS).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </Select>
+          <div className="flex items-center gap-2">
+            <Select
+              value={sourceFilter}
+              onChange={(e) => {
+                setSourceFilter(e.target.value as LeadSource | 'ALL');
+                setPage(1);
+              }}
+            >
+              <option value="ALL">كل مصادر التواصل</option>
+              {Object.entries(LEAD_SOURCE_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+            {(search || filterTab !== 'ALL' || sourceFilter !== 'ALL') ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setSearch('');
+                  setFilterTab('ALL');
+                  setSourceFilter('ALL');
+                  setPage(1);
+                }}
+                className="shrink-0"
+              >
+                إعادة ضبط
+              </Button>
+            ) : null}
+          </div>
         </div>
       </Card>
 
@@ -472,7 +505,8 @@ export default function LeadsPage() {
             ) : null}
           </div>
         ) : (
-          leads.map((lead) => {
+          <>
+            {paginatedLeads.items.map((lead) => {
             const reminder = getReminderBadge(lead);
             const waPhone = lead.whatsappPhone || lead.phone;
             const notesCount = lead.leadNotes?.length ?? 0;
@@ -599,7 +633,13 @@ export default function LeadsPage() {
                 </div>
               </div>
             );
-          })
+            })}
+            <Pagination
+              page={paginatedLeads.currentPage}
+              totalItems={leads.length}
+              onPageChange={setPage}
+            />
+          </>
         )}
       </Card>
 

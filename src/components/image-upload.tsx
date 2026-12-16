@@ -9,6 +9,12 @@ const WEBSITE_ORIGIN = 'https://ufa-website-liard.vercel.app';
 
 export function resolveMediaPreviewUrl(url?: string | null): string {
   if (!url) return '';
+  if (url.startsWith('/uploads/')) {
+    const apiBase = (
+      apiClient.defaults.baseURL || 'https://ufa-backend.vercel.app/api'
+    ).replace(/\/+$/, '');
+    return `${apiBase}${url}`;
+  }
   if (url.startsWith('/images/') || url.startsWith('/videos/')) {
     return `${WEBSITE_ORIGIN}${url}`;
   }

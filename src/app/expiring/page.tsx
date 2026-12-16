@@ -4,7 +4,17 @@ import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckSquare, MessageCircle, Send, Square, Users } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
-import { Badge, Button, Card, Field, Input, ListSkeleton, Textarea } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Input,
+  ListSkeleton,
+  paginate,
+  Pagination,
+  Textarea,
+} from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { formatDateAr } from '@/lib/formatters';
 
@@ -43,6 +53,7 @@ function buildCustomWaUrl(phone: string, message: string) {
 export default function ExpiringPage() {
   const [mode, setMode] = useState<'expiring' | 'ended' | 'all'>('expiring');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [template, setTemplate] = useState(
     'أهلاً كابتن {name} 🥊، نذكركم من أكاديمية UFA بتجديد الاشتراك أو سداد المستحقات المتبقية للاستمرار في التمرين بدون توقف.',
@@ -135,6 +146,11 @@ export default function ExpiringPage() {
       );
   }, [mode, expiringItems, endedItems, allTrainees, search]);
 
+  const paginatedRecipients = useMemo(
+    () => paginate(normalizedList, page),
+    [normalizedList, page],
+  );
+
   const selectedRecipients = useMemo(
     () => normalizedList.filter((r) => selectedIds.includes(r.id)),
     [normalizedList, selectedIds],
@@ -197,6 +213,7 @@ export default function ExpiringPage() {
             variant={mode === 'expiring' ? 'primary' : 'outline'}
             onClick={() => {
               setMode('expiring');
+              setPage(1);
               clearSelection();
             }}
           >
@@ -206,6 +223,7 @@ export default function ExpiringPage() {
             variant={mode === 'ended' ? 'primary' : 'outline'}
             onClick={() => {
               setMode('ended');
+              setPage(1);
               clearSelection();
             }}
           >
@@ -215,6 +233,7 @@ export default function ExpiringPage() {
             variant={mode === 'all' ? 'primary' : 'outline'}
             onClick={() => {
               setMode('all');
+              setPage(1);
               clearSelection();
             }}
           >
@@ -255,12 +274,30 @@ export default function ExpiringPage() {
         </Field>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Input
-            placeholder="بحث بالاسم أو رقم التليفون..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="max-w-xs"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              placeholder="بحث بالاسم أو رقم التليفون..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              className="max-w-xs"
+            />
+            {search ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setSearch('');
+                  setPage(1);
+                }}
+              >
+                إعادة ضبط
+              </Button>
+            ) : null}
+          </div>
 
           <Button
             onClick={startQueue}
@@ -311,53 +348,60 @@ export default function ExpiringPage() {
             لا توجد بيانات مطابقة حالياً.
           </p>
         ) : (
-          normalizedList.map((item) => {
-            const checked = selectedIds.includes(item.id);
-            const waUrl = buildCustomWaUrl(
-              item.phone,
-              template.replaceAll('{name}', item.name),
-            );
-            return (
-              <div
-                key={item.id}
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 transition ${
-                  checked
-                    ? 'border-orange-500/70 bg-orange-950/15'
-                    : 'border-zinc-800 bg-zinc-950'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => toggleSelect(item.id)}
-                  className="flex items-start gap-3 text-start cursor-pointer flex-1"
+          <>
+            {paginatedRecipients.items.map((item) => {
+              const checked = selectedIds.includes(item.id);
+              const waUrl = buildCustomWaUrl(
+                item.phone,
+                template.replaceAll('{name}', item.name),
+              );
+              return (
+                <div
+                  key={item.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 transition ${
+                    checked
+                      ? 'border-orange-500/70 bg-orange-950/15'
+                      : 'border-zinc-800 bg-zinc-950'
+                  }`}
                 >
-                  {checked ? (
-                    <CheckSquare className="h-5 w-5 text-orange-400 shrink-0 mt-0.5" />
-                  ) : (
-                    <Square className="h-5 w-5 text-zinc-500 shrink-0 mt-0.5" />
-                  )}
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-white">{item.name}</span>
-                      {item.badge1 ? <Badge tone="warning">{item.badge1}</Badge> : null}
-                      {item.badge2 ? <Badge tone="danger">{item.badge2}</Badge> : null}
+                  <button
+                    type="button"
+                    onClick={() => toggleSelect(item.id)}
+                    className="flex items-start gap-3 text-start cursor-pointer flex-1"
+                  >
+                    {checked ? (
+                      <CheckSquare className="h-5 w-5 text-orange-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <Square className="h-5 w-5 text-zinc-500 shrink-0 mt-0.5" />
+                    )}
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white">{item.name}</span>
+                        {item.badge1 ? <Badge tone="warning">{item.badge1}</Badge> : null}
+                        {item.badge2 ? <Badge tone="danger">{item.badge2}</Badge> : null}
+                      </div>
+                      <p className="text-xs text-zinc-400">
+                        {item.phone} •{' '}
+                        {item.coachName ? `كابتن ${item.coachName}` : 'أكاديمية مباشر'}
+                      </p>
                     </div>
-                    <p className="text-xs text-zinc-400">
-                      {item.phone} •{' '}
-                      {item.coachName ? `كابتن ${item.coachName}` : 'أكاديمية مباشر'}
-                    </p>
-                  </div>
-                </button>
+                  </button>
 
-                <a href={waUrl} target="_blank" rel="noopener noreferrer">
-                  <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                    <MessageCircle className="h-4 w-4" />
-                    <span>إرسال فردي</span>
-                  </Button>
-                </a>
-              </div>
-            );
-          })
+                  <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                    <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                      <MessageCircle className="h-4 w-4" />
+                      <span>إرسال فردي</span>
+                    </Button>
+                  </a>
+                </div>
+              );
+            })}
+            <Pagination
+              page={paginatedRecipients.currentPage}
+              totalItems={normalizedList.length}
+              onPageChange={setPage}
+            />
+          </>
         )}
       </Card>
     </DashboardShell>

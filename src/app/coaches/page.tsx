@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
   Plus,
   Power,
   Printer,
+  Search,
   Trash2,
   User,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import { DatePicker } from '@/components/date-picker';
 import {
   ImageUploadField,
   MultiImageUploadField,
+  resolveMediaPreviewUrl,
   VideoUploadField,
 } from '@/components/image-upload';
 import {
@@ -32,13 +34,20 @@ import {
   Field,
   Input,
   Modal,
+  paginate,
+  Pagination,
   Select,
   StatCard,
   TableSkeleton,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { DISCIPLINE_LABELS, formatDateAr, formatEgp } from '@/lib/formatters';
-import type { Coach, CoachCompensationType, Discipline } from '@/types/domain';
+import type {
+  Coach,
+  CoachCompensationType,
+  CoachTrack,
+  Discipline,
+} from '@/types/domain';
 
 interface SettlementData {
   coach: {
@@ -50,6 +59,13 @@ interface SettlementData {
     monthlySalary: number;
     sessionRate?: number;
   };
+  activeTrack?: {
+    id: string;
+    nameAr: string;
+    nameEn?: string | null;
+    compensationType: CoachCompensationType;
+  } | null;
+  tracks?: CoachTrack[];
   summary: {
     paymentsCount: number;
     unsettledCount: number;
@@ -83,7 +99,18 @@ const COMP_LABELS: Record<CoachCompensationType, string> = {
 export default function CoachesPage() {
   const qc = useQueryClient();
   const [selectedCoachId, setSelectedCoachId] = useState<string | null>(null);
+  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [modalCoach, setModalCoach] = useState<Partial<Coach> | null>(null);
+  const [trackModalCoach, setTrackModalCoach] = useState<Coach | null>(null);
+  const [editingTrack, setEditingTrack] = useState<CoachTrack | null>(null);
+  const [trackNameAr, setTrackNameAr] = useState('');
+  const [trackNameEn, setTrackNameEn] = useState('');
+  const [trackDiscipline, setTrackDiscipline] = useState<Discipline>('JIU_JITSU');
+  const [trackCompType, setTrackCompType] =
+    useState<CoachCompensationType>('COMMISSION');
+  const [trackCommission, setTrackCommission] = useState(50);
+  const [trackSalary, setTrackSalary] = useState(0);
+  const [trackSessionRate, setTrackSessionRate] = useState(0);
   const [coachEmail, setCoachEmail] = useState('');
   const [coachPassword, setCoachPassword] = useState('');
   const [showCoachPassword, setShowCoachPassword] = useState(false);
@@ -94,6 +121,9 @@ export default function CoachesPage() {
   const [transferCoachId, setTransferCoachId] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [coachSearch, setCoachSearch] = useState('');
+  const [coachPage, setCoachPage] = useState(1);
+  const [settlementPage, setSettlementPage] = useState(1);
 
   const { data: coaches = [], isLoading } = useQuery({
     queryKey: ['coaches'],
@@ -104,7 +134,7 @@ export default function CoachesPage() {
   });
 
   const { data: settlement, isLoading: settlementLoading } = useQuery({
-    queryKey: ['coach-settlement', selectedCoachId, fromDate, toDate],
+    queryKey: ['coach-settlement', selectedCoachId, selectedTrackId, fromDate, toDate],
     queryFn: async () => {
       const { data } = await apiClient.get<SettlementData>(
         `/coaches/${selectedCoachId}/settlement`,
@@ -112,6 +142,7 @@ export default function CoachesPage() {
           params: {
             ...(fromDate ? { from: fromDate } : {}),
             ...(toDate ? { to: toDate } : {}),
+            ...(selectedTrackId ? { trackId: selectedTrackId } : {}),
           },
         },
       );
@@ -119,6 +150,27 @@ export default function CoachesPage() {
     },
     enabled: Boolean(selectedCoachId),
   });
+
+  const filteredCoaches = useMemo(() => {
+    const q = coachSearch.trim().toLowerCase();
+    if (!q) return coaches;
+    return coaches.filter(
+      (c) =>
+        c.nameAr.toLowerCase().includes(q) ||
+        c.nameEn.toLowerCase().includes(q) ||
+        (c.phone ?? '').includes(q),
+    );
+  }, [coaches, coachSearch]);
+
+  const paginatedCoaches = useMemo(
+    () => paginate(filteredCoaches, coachPage),
+    [filteredCoaches, coachPage],
+  );
+
+  const paginatedSettlementPayments = useMemo(
+    () => paginate(settlement?.payments ?? [], settlementPage),
+    [settlement?.payments, settlementPage],
+  );
 
   const saveCoach = useMutation({
     mutationFn: async () => {
@@ -190,12 +242,89 @@ export default function CoachesPage() {
       await apiClient.post(`/coaches/${selectedCoachId}/settle`, {
         ...(fromDate ? { from: fromDate } : {}),
         ...(toDate ? { to: toDate } : {}),
+        ...(selectedTrackId ? { trackId: selectedTrackId } : {}),
         includeSalary: settlement?.coach.compensationType !== 'COMMISSION',
         notes: 'تمت التسوية من لوحة التحكم',
       });
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['coaches'] });
       qc.invalidateQueries({ queryKey: ['coach-settlement', selectedCoachId] });
+    },
+  });
+
+  const adjustSessionsMutation = useMutation({
+    mutationFn: async ({
+      coachId,
+      trackId,
+      delta,
+    }: {
+      coachId: string;
+      trackId?: string | null;
+      delta: number;
+    }) => {
+      if (trackId) {
+        await apiClient.patch(`/coaches/${coachId}/tracks/${trackId}/sessions`, {
+          delta,
+        });
+      } else {
+        await apiClient.patch(`/coaches/${coachId}/sessions`, { delta });
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['coaches'] });
+      if (selectedCoachId) {
+        qc.invalidateQueries({ queryKey: ['coach-settlement', selectedCoachId] });
+      }
+    },
+  });
+
+  const saveTrackMutation = useMutation({
+    mutationFn: async () => {
+      if (!trackModalCoach) return;
+      const payload = {
+        nameAr: trackNameAr.trim(),
+        nameEn: trackNameEn.trim() || undefined,
+        discipline: trackDiscipline,
+        compensationType: trackCompType,
+        commissionPercent: Number(trackCommission),
+        monthlySalary: Number(trackSalary),
+        sessionRate: Number(trackSessionRate),
+      };
+      if (editingTrack) {
+        await apiClient.patch(
+          `/coaches/${trackModalCoach.id}/tracks/${editingTrack.id}`,
+          payload,
+        );
+      } else {
+        await apiClient.post(`/coaches/${trackModalCoach.id}/tracks`, payload);
+      }
+    },
+    onSuccess: () => {
+      setTrackModalCoach(null);
+      setEditingTrack(null);
+      qc.invalidateQueries({ queryKey: ['coaches'] });
+      if (selectedCoachId) {
+        qc.invalidateQueries({ queryKey: ['coach-settlement', selectedCoachId] });
+      }
+    },
+  });
+
+  const deleteTrackMutation = useMutation({
+    mutationFn: async ({
+      coachId,
+      trackId,
+    }: {
+      coachId: string;
+      trackId: string;
+    }) => {
+      await apiClient.delete(`/coaches/${coachId}/tracks/${trackId}`);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['coaches'] });
+      if (selectedCoachId) {
+        qc.invalidateQueries({ queryKey: ['coach-settlement', selectedCoachId] });
+      }
     },
   });
 
@@ -255,11 +384,44 @@ export default function CoachesPage() {
         </Button>
       }
     >
+      <Card className="no-print flex flex-wrap items-center gap-2 p-3.5">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="h-4 w-4 text-zinc-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
+            className="pr-10"
+            placeholder="بحث باسم المدرب أو رقم الهاتف..."
+            value={coachSearch}
+            onChange={(e) => {
+              setCoachSearch(e.target.value);
+              setCoachPage(1);
+            }}
+          />
+        </div>
+        {coachSearch ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setCoachSearch('');
+              setCoachPage(1);
+            }}
+          >
+            إعادة ضبط
+          </Button>
+        ) : null}
+      </Card>
+
       {isLoading ? (
         <CardGridSkeleton count={6} />
+      ) : filteredCoaches.length === 0 ? (
+        <Card className="py-10 text-center text-sm text-zinc-400">
+          لا توجد نتائج مطابقة.
+        </Card>
       ) : (
-        <div className="no-print grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {coaches.map((c) => (
+        <>
+          <div className="no-print grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {paginatedCoaches.items.map((c) => (
             <Card
               key={c.id}
               className="group overflow-hidden p-0 flex flex-col justify-between"
@@ -269,7 +431,7 @@ export default function CoachesPage() {
                   {c.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={c.imageUrl}
+                      src={resolveMediaPreviewUrl(c.imageUrl)}
                       alt={c.nameAr}
                       className="h-full w-full object-cover object-top group-hover:scale-105 transition duration-500"
                     />
@@ -303,10 +465,176 @@ export default function CoachesPage() {
                   </div>
                 </div>
 
-                <div className="p-4 space-y-2">
+                <div className="p-4 space-y-2.5">
                   <p className="text-xs text-zinc-300 line-clamp-2">
                     {c.websiteTitleAr}
                   </p>
+                  {c.compensationType === 'PER_SESSION' && (!c.tracks || c.tracks.length === 0) ? (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2">
+                      <div className="text-xs">
+                        <span className="text-zinc-400">السيشنات: </span>
+                        <strong className="text-white text-sm">
+                          {c.unsettledSessionsCount ?? 0}
+                        </strong>
+                        <span className="text-emerald-400 mr-2">
+                          ({formatEgp((c.unsettledSessionsCount ?? 0) * Number(c.sessionRate ?? 0))})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={
+                            adjustSessionsMutation.isPending ||
+                            (c.unsettledSessionsCount ?? 0) <= 0
+                          }
+                          onClick={() =>
+                            adjustSessionsMutation.mutate({
+                              coachId: c.id,
+                              delta: -1,
+                            })
+                          }
+                          title="إنقاص سيشن (تصحيح خطأ)"
+                        >
+                          - سيشن
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={adjustSessionsMutation.isPending}
+                          onClick={() =>
+                            adjustSessionsMutation.mutate({
+                              coachId: c.id,
+                              delta: 1,
+                            })
+                          }
+                          title="إضافة سيشن"
+                        >
+                          + سيشن
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Coach Tracks / Programs (Multiple accounts per coach) */}
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-zinc-400">
+                        البرامج والحسابات ({c.tracks?.length ?? 0})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrackModalCoach(c);
+                          setEditingTrack(null);
+                          setTrackNameAr('');
+                          setTrackNameEn('');
+                          setTrackDiscipline(c.discipline);
+                          setTrackCompType('COMMISSION');
+                          setTrackCommission(50);
+                          setTrackSalary(0);
+                          setTrackSessionRate(0);
+                        }}
+                        className="text-[11px] text-orange-400 hover:text-orange-300 font-medium cursor-pointer"
+                      >
+                        + إضافة برنامج / حساب
+                      </button>
+                    </div>
+
+                    {c.tracks && c.tracks.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {c.tracks.map((tr) => (
+                          <div
+                            key={tr.id}
+                            className="rounded-xl border border-zinc-800 bg-zinc-950/80 px-2.5 py-2 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-white truncate">
+                                  {tr.nameAr}
+                                </p>
+                                <p className="text-[11px] text-zinc-400">
+                                  {tr.compensationType === 'PER_SESSION'
+                                    ? `${formatEgp(tr.sessionRate)} / سيشن • ${tr.unsettledSessionsCount} سيشن (${formatEgp(tr.unsettledSessionsCount * Number(tr.sessionRate))})`
+                                    : tr.compensationType === 'SALARY'
+                                      ? `مرتب ${formatEgp(tr.monthlySalary)}`
+                                      : tr.compensationType === 'BOTH'
+                                        ? `مرتب ${formatEgp(tr.monthlySalary)} + ${tr.commissionPercent}%`
+                                        : `${tr.commissionPercent}% عمولة`}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setTrackModalCoach(c);
+                                    setEditingTrack(tr);
+                                    setTrackNameAr(tr.nameAr);
+                                    setTrackNameEn(tr.nameEn ?? '');
+                                    setTrackDiscipline(tr.discipline ?? c.discipline);
+                                    setTrackCompType(tr.compensationType);
+                                    setTrackCommission(Number(tr.commissionPercent));
+                                    setTrackSalary(Number(tr.monthlySalary));
+                                    setTrackSessionRate(Number(tr.sessionRate));
+                                  }}
+                                  title="تعديل البرنامج"
+                                >
+                                  <Edit2 className="h-3 w-3" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => {
+                                    setSettlementPage(1);
+                                    setSelectedTrackId(tr.id);
+                                    setSelectedCoachId(c.id);
+                                  }}
+                                  title="تسوية هذا البرنامج"
+                                >
+                                  تسوية
+                                </Button>
+                              </div>
+                            </div>
+
+                            {tr.compensationType === 'PER_SESSION' ? (
+                              <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={
+                                    adjustSessionsMutation.isPending ||
+                                    tr.unsettledSessionsCount <= 0
+                                  }
+                                  onClick={() =>
+                                    adjustSessionsMutation.mutate({
+                                      coachId: c.id,
+                                      trackId: tr.id,
+                                      delta: -1,
+                                    })
+                                  }
+                                >
+                                  - سيشن
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  disabled={adjustSessionsMutation.isPending}
+                                  onClick={() =>
+                                    adjustSessionsMutation.mutate({
+                                      coachId: c.id,
+                                      trackId: tr.id,
+                                      delta: 1,
+                                    })
+                                  }
+                                >
+                                  + سيشن
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               </div>
 
@@ -332,7 +660,11 @@ export default function CoachesPage() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() => setSelectedCoachId(c.id)}
+                    onClick={() => {
+                      setSettlementPage(1);
+                      setSelectedTrackId(null);
+                      setSelectedCoachId(c.id);
+                    }}
                   >
                     <FileText className="h-3.5 w-3.5" />
                     <span>التسوية</span>
@@ -362,21 +694,65 @@ export default function CoachesPage() {
                 </div>
               </div>
             </Card>
-          ))}
-        </div>
+            ))}
+          </div>
+          <Pagination
+            page={paginatedCoaches.currentPage}
+            totalItems={filteredCoaches.length}
+            onPageChange={setCoachPage}
+          />
+        </>
       )}
 
       {/* Settlement Statement Modal */}
       <Modal
         open={Boolean(selectedCoachId)}
-        onClose={() => setSelectedCoachId(null)}
+        onClose={() => {
+          setSelectedCoachId(null);
+          setSelectedTrackId(null);
+        }}
         title={
           settlement
-            ? `كشف تسوية — ${settlement.coach.nameAr} (${COMP_LABELS[settlement.coach.compensationType]})`
+            ? `كشف تسوية — ${settlement.coach.nameAr}${settlement.activeTrack ? ` (${settlement.activeTrack.nameAr})` : ''} • ${COMP_LABELS[settlement.coach.compensationType]}`
             : 'كشف التسوية الشهري'
         }
         maxWidth="max-w-4xl"
       >
+        {settlement?.tracks && settlement.tracks.length > 0 ? (
+          <div className="no-print flex flex-wrap items-center gap-2 pb-1">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTrackId(null);
+                setSettlementPage(1);
+              }}
+              className={`rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer border ${
+                selectedTrackId === null
+                  ? 'bg-orange-500 text-zinc-950 border-orange-500 font-semibold'
+                  : 'bg-zinc-950/70 text-zinc-300 border-zinc-800 hover:bg-zinc-800'
+              }`}
+            >
+              كل البرامج
+            </button>
+            {settlement.tracks.map((tr) => (
+              <button
+                key={tr.id}
+                type="button"
+                onClick={() => {
+                  setSelectedTrackId(tr.id);
+                  setSettlementPage(1);
+                }}
+                className={`rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer border ${
+                  selectedTrackId === tr.id
+                    ? 'bg-orange-500 text-zinc-950 border-orange-500 font-semibold'
+                    : 'bg-zinc-950/70 text-zinc-300 border-zinc-800 hover:bg-zinc-800'
+                }`}
+              >
+                {tr.nameAr}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {settlement ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <StatCard
@@ -405,20 +781,72 @@ export default function CoachesPage() {
         <div className="no-print flex flex-wrap items-end justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
           <div className="flex flex-wrap items-end gap-2">
             <Field label="من تاريخ">
-              <DatePicker className="w-40" value={fromDate} onChange={setFromDate} />
+              <DatePicker
+                className="w-40"
+                value={fromDate}
+                onChange={(val) => {
+                  setFromDate(val);
+                  setSettlementPage(1);
+                }}
+              />
             </Field>
             <Field label="إلى تاريخ">
-              <DatePicker className="w-40" value={toDate} onChange={setToDate} />
+              <DatePicker
+                className="w-40"
+                value={toDate}
+                onChange={(val) => {
+                  setToDate(val);
+                  setSettlementPage(1);
+                }}
+              />
             </Field>
           </div>
           <div className="flex flex-wrap gap-2">
+            {settlement &&
+            settlement.coach.compensationType === 'PER_SESSION' &&
+            (!settlement.tracks || settlement.tracks.length === 0 || selectedTrackId) ? (
+              <>
+                <Button
+                  variant="outline"
+                  disabled={
+                    adjustSessionsMutation.isPending ||
+                    (settlement.summary.attendedSessionsCount ?? 0) <= 0
+                  }
+                  onClick={() =>
+                    adjustSessionsMutation.mutate({
+                      coachId: settlement.coach.id,
+                      trackId: selectedTrackId,
+                      delta: -1,
+                    })
+                  }
+                >
+                  - سيشن
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={adjustSessionsMutation.isPending}
+                  onClick={() =>
+                    adjustSessionsMutation.mutate({
+                      coachId: settlement.coach.id,
+                      trackId: selectedTrackId,
+                      delta: 1,
+                    })
+                  }
+                >
+                  + سيشن
+                </Button>
+              </>
+            ) : null}
             <Button variant="outline" onClick={() => window.print()}>
               <Printer className="h-4 w-4" />
               <span>طباعة PDF</span>
             </Button>
             {settlement &&
             (settlement.summary.unsettledCount > 0 ||
-              settlement.coach.compensationType !== 'COMMISSION') ? (
+              (settlement.coach.compensationType === 'PER_SESSION' &&
+                (settlement.summary.attendedSessionsCount ?? 0) > 0) ||
+              (settlement.coach.compensationType !== 'COMMISSION' &&
+                settlement.coach.compensationType !== 'PER_SESSION')) ? (
               <Button
                 className="bg-emerald-600 hover:bg-emerald-500 text-white"
                 onClick={() => settleMutation.mutate()}
@@ -458,7 +886,7 @@ export default function CoachesPage() {
                     </td>
                   </tr>
                 ) : (
-                  settlement.payments.map((p) => (
+                  paginatedSettlementPayments.items.map((p) => (
                     <tr key={p.id}>
                       <td className="py-2.5">{p.receiptNumber}</td>
                       <td className="py-2.5 font-medium text-white">
@@ -483,6 +911,11 @@ export default function CoachesPage() {
                 )}
               </tbody>
             </table>
+            <Pagination
+              page={paginatedSettlementPayments.currentPage}
+              totalItems={settlement.payments.length}
+              onPageChange={setSettlementPage}
+            />
           </div>
         )}
       </Modal>
@@ -873,6 +1306,144 @@ export default function CoachesPage() {
             </div>
           </div>
         ) : null}
+      </Modal>
+
+      {/* Add / Edit Coach Track Modal */}
+      <Modal
+        open={Boolean(trackModalCoach)}
+        onClose={() => {
+          setTrackModalCoach(null);
+          setEditingTrack(null);
+        }}
+        title={
+          editingTrack
+            ? `تعديل برنامج: ${editingTrack.nameAr}`
+            : `إضافة برنامج / حساب — ${trackModalCoach?.nameAr ?? ''}`
+        }
+        subtitle="كل برنامج له طريقة حساب وتسوية مستقلة تماماً عن البرامج الأخرى لنفس الكابتن"
+        maxWidth="max-w-lg"
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Field label="اسم البرنامج (عربي) *">
+              <Input
+                placeholder="مثال: جوجيتسو أطفال"
+                value={trackNameAr}
+                onChange={(e) => setTrackNameAr(e.target.value)}
+              />
+            </Field>
+            <Field label="اسم البرنامج (إنجليزي)">
+              <Input
+                placeholder="e.g. Jiu-Jitsu Kids"
+                value={trackNameEn}
+                onChange={(e) => setTrackNameEn(e.target.value)}
+                dir="ltr"
+              />
+            </Field>
+            <Field label="اللعبة">
+              <Select
+                value={trackDiscipline}
+                onChange={(e) =>
+                  setTrackDiscipline(e.target.value as Discipline)
+                }
+              >
+                {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="طريقة المحاسبة">
+              <Select
+                value={trackCompType}
+                onChange={(e) =>
+                  setTrackCompType(e.target.value as CoachCompensationType)
+                }
+              >
+                {Object.entries(COMP_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+
+            {trackCompType === 'COMMISSION' || trackCompType === 'BOTH' ? (
+              <Field label="نسبة العمولة (%)">
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={trackCommission}
+                  onChange={(e) => setTrackCommission(Number(e.target.value))}
+                />
+              </Field>
+            ) : null}
+
+            {trackCompType === 'SALARY' || trackCompType === 'BOTH' ? (
+              <Field label="المرتب الشهري (ج.م)">
+                <Input
+                  type="number"
+                  min={0}
+                  value={trackSalary}
+                  onChange={(e) => setTrackSalary(Number(e.target.value))}
+                />
+              </Field>
+            ) : null}
+
+            {trackCompType === 'PER_SESSION' ? (
+              <Field label="سعر السيشن (ج.م)">
+                <Input
+                  type="number"
+                  min={0}
+                  value={trackSessionRate}
+                  onChange={(e) => setTrackSessionRate(Number(e.target.value))}
+                />
+              </Field>
+            ) : null}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800">
+            {editingTrack && trackModalCoach ? (
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => {
+                  deleteTrackMutation.mutate({
+                    coachId: trackModalCoach.id,
+                    trackId: editingTrack.id,
+                  });
+                  setTrackModalCoach(null);
+                  setEditingTrack(null);
+                }}
+              >
+                حذف البرنامج
+              </Button>
+            ) : (
+              <div />
+            )}
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setTrackModalCoach(null);
+                  setEditingTrack(null);
+                }}
+              >
+                إلغاء
+              </Button>
+              <Button
+                type="button"
+                disabled={saveTrackMutation.isPending || !trackNameAr.trim()}
+                onClick={() => saveTrackMutation.mutate()}
+              >
+                {saveTrackMutation.isPending ? 'جاري الحفظ...' : 'حفظ البرنامج'}
+              </Button>
+            </div>
+          </div>
+        </div>
       </Modal>
     </DashboardShell>
   );

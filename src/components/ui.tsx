@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { cn } from '@/lib/formatters';
 
 export function Card({
@@ -350,5 +350,110 @@ export function ConfirmModal({
         </div>
       </div>
     </Modal>
+  );
+}
+
+export const PAGE_SIZE = 20;
+
+export function paginate<T>(
+  items: T[],
+  page: number,
+  pageSize = PAGE_SIZE,
+): { items: T[]; totalPages: number; currentPage: number } {
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const start = (currentPage - 1) * pageSize;
+  return {
+    items: items.slice(start, start + pageSize),
+    totalPages,
+    currentPage,
+  };
+}
+
+export function Pagination({
+  page,
+  totalItems,
+  pageSize = PAGE_SIZE,
+  onPageChange,
+}: {
+  page: number;
+  totalItems: number;
+  pageSize?: number;
+  onPageChange: (nextPage: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (totalItems === 0 || totalPages <= 1) return null;
+
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const startItem = (currentPage - 1) * pageSize + 1;
+  const endItem = Math.min(currentPage * pageSize, totalItems);
+
+  const pages: Array<number | 'ellipsis'> = [];
+  for (let i = 1; i <= totalPages; i++) {
+    if (
+      i === 1 ||
+      i === totalPages ||
+      (i >= currentPage - 1 && i <= currentPage + 1)
+    ) {
+      pages.push(i);
+    } else if (pages[pages.length - 1] !== 'ellipsis') {
+      pages.push('ellipsis');
+    }
+  }
+
+  return (
+    <div className="no-print flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-zinc-800/80 text-xs">
+      <span className="text-zinc-400">
+        عرض <strong className="text-zinc-200">{startItem}</strong> -{' '}
+        <strong className="text-zinc-200">{endItem}</strong> من أصل{' '}
+        <strong className="text-zinc-200">{totalItems}</strong>
+      </span>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={currentPage <= 1}
+          onClick={() => onPageChange(currentPage - 1)}
+        >
+          <ChevronRight className="h-3.5 w-3.5" />
+          <span>السابق</span>
+        </Button>
+
+        {pages.map((p, idx) =>
+          p === 'ellipsis' ? (
+            <span key={`e-${idx}`} className="px-1.5 text-zinc-500">
+              ...
+            </span>
+          ) : (
+            <button
+              key={p}
+              type="button"
+              onClick={() => onPageChange(p)}
+              className={cn(
+                'min-w-[32px] h-8 rounded-lg px-2 text-xs font-medium transition cursor-pointer border',
+                p === currentPage
+                  ? 'bg-orange-500 text-zinc-950 border-orange-500 font-bold'
+                  : 'bg-zinc-950/70 text-zinc-300 border-zinc-800 hover:bg-zinc-800',
+              )}
+            >
+              {p}
+            </button>
+          ),
+        )}
+
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={currentPage >= totalPages}
+          onClick={() => onPageChange(currentPage + 1)}
+        >
+          <span>التالي</span>
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
   );
 }
