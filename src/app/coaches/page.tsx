@@ -132,7 +132,11 @@ export default function CoachesPage() {
     },
   });
 
-  const { data: settlement, isLoading: settlementLoading } = useQuery({
+  const {
+    data: settlement,
+    isLoading: settlementLoading,
+    isFetching: settlementFetching,
+  } = useQuery({
     queryKey: ['coach-settlement', selectedCoachId, selectedTrackId, fromDate, toDate],
     queryFn: async () => {
       const { data } = await apiClient.get<SettlementData>(
@@ -756,22 +760,50 @@ export default function CoachesPage() {
             <StatCard
               label="إجمالي المحصل"
               value={formatEgp(settlement.summary.totalCollected)}
+              loading={
+                settlementLoading ||
+                settlementFetching ||
+                adjustSessionsMutation.isPending ||
+                settleMutation.isPending
+              }
             />
             <StatCard
               label={
                 settlement.coach.compensationType === 'PER_SESSION'
                   ? `مستحق الجلسات (${settlement.summary.attendedSessionsCount ?? 0} × ${formatEgp(settlement.summary.sessionRate ?? 0)})`
-                  : 'حصة الكابتن الإجمالية'
+                  : settlement.coach.compensationType === 'SALARY'
+                    ? 'المرتب الشهري الثابت'
+                    : settlement.coach.compensationType === 'BOTH'
+                      ? 'المرتب + العمولة'
+                      : 'حصة الكابتن الإجمالية'
               }
               value={formatEgp(settlement.summary.coachShareTotal)}
+              loading={
+                settlementLoading ||
+                settlementFetching ||
+                adjustSessionsMutation.isPending ||
+                settleMutation.isPending
+              }
             />
             <StatCard
               label="مستحق غير مسوى"
               value={formatEgp(settlement.summary.unsettledShareTotal)}
+              loading={
+                settlementLoading ||
+                settlementFetching ||
+                adjustSessionsMutation.isPending ||
+                settleMutation.isPending
+              }
             />
             <StatCard
               label="حصة الأكاديمية"
               value={formatEgp(settlement.summary.academyShareTotal)}
+              loading={
+                settlementLoading ||
+                settlementFetching ||
+                adjustSessionsMutation.isPending ||
+                settleMutation.isPending
+              }
             />
           </div>
         ) : null}
