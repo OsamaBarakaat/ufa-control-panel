@@ -18,6 +18,7 @@ import {
   Users,
 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
+import { DatePicker } from '@/components/date-picker';
 import { useAuth } from '@/components/providers';
 import {
   Badge,
@@ -736,14 +737,32 @@ export default function LeadsPage() {
 
           <Field label="تذكير للتواصل مرة أخرى (تاريخ ووقت)">
             <div className="space-y-2">
-              <Input
-                type="datetime-local"
-                value={form.followUpAt}
-                onChange={(e) =>
-                  setForm({ ...form, followUpAt: e.target.value })
-                }
-                dir="ltr"
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <DatePicker
+                  value={form.followUpAt ? form.followUpAt.slice(0, 10) : ''}
+                  onChange={(ymd) => {
+                    if (!ymd) {
+                      setForm({ ...form, followUpAt: '' });
+                      return;
+                    }
+                    const timePart = form.followUpAt?.slice(11, 16) || '14:00';
+                    setForm({ ...form, followUpAt: `${ymd}T${timePart}` });
+                  }}
+                  placeholder="اختر تاريخ التذكير"
+                />
+                <Input
+                  type="time"
+                  value={form.followUpAt ? form.followUpAt.slice(11, 16) : ''}
+                  onChange={(e) => {
+                    const t = e.target.value || '14:00';
+                    const datePart =
+                      form.followUpAt?.slice(0, 10) ||
+                      new Date().toISOString().slice(0, 10);
+                    setForm({ ...form, followUpAt: `${datePart}T${t}` });
+                  }}
+                  dir="ltr"
+                />
+              </div>
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
@@ -875,12 +894,32 @@ export default function LeadsPage() {
                   </Select>
                 </Field>
                 <Field label="تحديد / تعديل التذكير القادم">
-                  <Input
-                    type="datetime-local"
-                    value={noteFollowUpAt}
-                    onChange={(e) => setNoteFollowUpAt(e.target.value)}
-                    dir="ltr"
-                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <DatePicker
+                      value={noteFollowUpAt ? noteFollowUpAt.slice(0, 10) : ''}
+                      onChange={(ymd) => {
+                        if (!ymd) {
+                          setNoteFollowUpAt('');
+                          return;
+                        }
+                        const timePart = noteFollowUpAt?.slice(11, 16) || '14:00';
+                        setNoteFollowUpAt(`${ymd}T${timePart}`);
+                      }}
+                      placeholder="اختر التاريخ"
+                    />
+                    <Input
+                      type="time"
+                      value={noteFollowUpAt ? noteFollowUpAt.slice(11, 16) : ''}
+                      onChange={(e) => {
+                        const t = e.target.value || '14:00';
+                        const datePart =
+                          noteFollowUpAt?.slice(0, 10) ||
+                          new Date().toISOString().slice(0, 10);
+                        setNoteFollowUpAt(`${datePart}T${t}`);
+                      }}
+                      dir="ltr"
+                    />
+                  </div>
                 </Field>
               </div>
 

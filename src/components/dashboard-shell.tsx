@@ -142,8 +142,76 @@ export function DashboardShell({
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-400">
-        جاري التحميل...
+      <div className="min-h-screen bg-zinc-950 flex">
+        <div className="fixed top-0 left-0 right-0 z-50 h-0.5 bg-zinc-900 overflow-hidden">
+          <div className="h-full w-1/3 bg-orange-500 animate-pulse" />
+        </div>
+
+        {/* Sidebar Skeleton */}
+        <aside className="hidden lg:flex w-64 shrink-0 border-l border-zinc-800 bg-zinc-950/95 flex-col justify-between p-4">
+          <div className="space-y-6">
+            <div className="flex items-center gap-3 px-2 py-2">
+              <div className="h-9 w-9 rounded-xl bg-orange-500/20 border border-orange-500/30 flex items-center justify-center">
+                <Loader2 className="h-4 w-4 text-orange-400 animate-spin" />
+              </div>
+              <div className="space-y-1.5 flex-1">
+                <div className="h-3.5 w-24 rounded bg-zinc-800 animate-pulse" />
+                <div className="h-2.5 w-16 rounded bg-zinc-800/60 animate-pulse" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              {Array.from({ length: 9 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="h-9 rounded-xl bg-zinc-900/80 border border-zinc-800/50 animate-pulse"
+                />
+              ))}
+            </div>
+          </div>
+          <div className="h-16 rounded-xl bg-zinc-900 border border-zinc-800 animate-pulse" />
+        </aside>
+
+        {/* Main Content Skeleton */}
+        <main className="flex-1 min-w-0">
+          <header className="sticky top-0 z-30 border-b border-zinc-800 bg-zinc-950/85 backdrop-blur px-4 py-3 md:px-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h1 className="text-lg md:text-xl font-bold text-white">
+                  {title}
+                </h1>
+                {subtitle ? (
+                  <p className="text-xs text-zinc-400">{subtitle}</p>
+                ) : null}
+              </div>
+              <span className="inline-flex items-center gap-2 rounded-full border border-orange-500/30 bg-orange-500/10 px-3 py-1.5 text-xs font-medium text-orange-300">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>جاري تجهيز لوحة التحكم...</span>
+              </span>
+            </div>
+          </header>
+
+          <div className="p-4 md:p-6 space-y-6 animate-pulse">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-24 rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4 space-y-3"
+                >
+                  <div className="h-3 w-20 rounded bg-zinc-800" />
+                  <div className="h-6 w-28 rounded bg-zinc-800/80" />
+                </div>
+              ))}
+            </div>
+            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-5 space-y-3">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-14 rounded-xl border border-zinc-800/70 bg-zinc-950/70"
+                />
+              ))}
+            </div>
+          </div>
+        </main>
       </div>
     );
   }

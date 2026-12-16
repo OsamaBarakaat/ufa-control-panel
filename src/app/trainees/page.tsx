@@ -2,8 +2,9 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PauseCircle, PlayCircle, Plus, Search, Wallet } from 'lucide-react';
+import { Edit3, HeartPulse, PauseCircle, PlayCircle, Plus, Search, Wallet } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
+import { DatePicker } from '@/components/date-picker';
 import {
   Badge,
   Button,
@@ -69,6 +70,17 @@ export default function TraineesPage() {
   const [coachId, setCoachId] = useState('');
   const [coachTrackId, setCoachTrackId] = useState('');
   const [traineeNotes, setTraineeNotes] = useState('');
+  const [traineeHealthNotes, setTraineeHealthNotes] = useState('');
+
+  // Edit Trainee / Health Notes Modal
+  const [editTarget, setEditTarget] = useState<Trainee | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editWhatsapp, setEditWhatsapp] = useState('');
+  const [editDiscipline, setEditDiscipline] = useState<Discipline>('MMA');
+  const [editHealthNotes, setEditHealthNotes] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editError, setEditError] = useState('');
   const [includeSub, setIncludeSub] = useState(true);
   const [addSubSessions, setAddSubSessions] = useState(8);
   const [addSubStartDate, setAddSubStartDate] = useState('');
@@ -206,6 +218,7 @@ export default function TraineesPage() {
         ownershipType,
         coachId: ownershipType === 'COACH_AFFILIATED' ? coachId : undefined,
         notes: traineeNotes.trim() || undefined,
+        healthNotes: traineeHealthNotes.trim() || undefined,
         subscription: includeSub
           ? {
               ownershipType,
@@ -236,6 +249,7 @@ export default function TraineesPage() {
       setPhone('');
       setWhatsappPhone('');
       setTraineeNotes('');
+      setTraineeHealthNotes('');
       setCoachTrackId('');
       setAddSubNotes('');
       setAddError('');
@@ -246,6 +260,31 @@ export default function TraineesPage() {
         (err as { response?: { data?: { message?: string | string[] } } })
           ?.response?.data?.message || 'حدث خطأ أثناء حفظ المتدرب';
       setAddError(Array.isArray(msg) ? msg.join('، ') : msg);
+    },
+  });
+
+  const updateTrainee = useMutation({
+    mutationFn: async () => {
+      if (!editTarget) return;
+      await apiClient.patch(`/trainees/${editTarget.id}`, {
+        fullName: editFullName.trim(),
+        phone: editPhone.trim(),
+        whatsappPhone: editWhatsapp.trim() || null,
+        discipline: editDiscipline,
+        healthNotes: editHealthNotes.trim() || null,
+        notes: editNotes.trim() || null,
+      });
+    },
+    onSuccess: () => {
+      setEditTarget(null);
+      setEditError('');
+      invalidateAllRelated();
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string | string[] } } })
+          ?.response?.data?.message || 'حدث خطأ أثناء تعديل بيانات المتدرب';
+      setEditError(Array.isArray(msg) ? msg.join('، ') : msg);
     },
   });
 
@@ -433,19 +472,44 @@ export default function TraineesPage() {
                         </Badge>
                       </div>
                       <p className="text-xs text-zinc-400">{t.phone}</p>
+                      {t.healthNotes ? (
+                        <p className="text-xs text-rose-300 bg-rose-950/50 border border-rose-800/60 rounded-lg px-2.5 py-1 inline-flex items-center gap-1.5 mt-1">
+                          <HeartPulse className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                          <span>ملاحظات صحية: {t.healthNotes}</span>
+                        </p>
+                      ) : null}
                     </div>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setSubTarget(t);
-                        setSubOwnership(t.ownershipType);
-                        setSubCoachId(t.coachId ?? '');
-                      }}
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>إضافة اشتراك</span>
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setEditTarget(t);
+                          setEditFullName(t.fullName);
+                          setEditPhone(t.phone);
+                          setEditWhatsapp(t.whatsappPhone ?? '');
+                          setEditDiscipline(t.discipline);
+                          setEditHealthNotes(t.healthNotes ?? '');
+                          setEditNotes(t.notes ?? '');
+                          setEditError('');
+                        }}
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        <span>تعديل / ملاحظات صحية</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setSubTarget(t);
+                          setSubOwnership(t.ownershipType);
+                          setSubCoachId(t.coachId ?? '');
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>إضافة اشتراك</span>
+                      </Button>
+                    </div>
                   </div>
 
                   {subs.length > 0 ? (
@@ -667,6 +731,13 @@ export default function TraineesPage() {
                 />
               </Field>
             )}
+            <Field label="ملاحظات صحية (إصابات / حساسية / أمراض مزمنة)" className="md:col-span-2">
+              <Input
+                placeholder="مثال: إصابة ركبة، حساسية صدر، ضغط..."
+                value={traineeHealthNotes}
+                onChange={(e) => setTraineeHealthNotes(e.target.value)}
+              />
+            </Field>
           </div>
 
           <label className="flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3.5 py-2.5 cursor-pointer select-none">
@@ -736,19 +807,17 @@ export default function TraineesPage() {
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <Field label="بداية الاشتراك">
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={addSubStartDate}
-                    onChange={(e) => setAddSubStartDate(e.target.value)}
-                    dir="ltr"
+                    onChange={setAddSubStartDate}
+                    placeholder="تاريخ البداية"
                   />
                 </Field>
                 <Field label="نهاية الاشتراك">
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={addSubExpiresAt}
-                    onChange={(e) => setAddSubExpiresAt(e.target.value)}
-                    dir="ltr"
+                    onChange={setAddSubExpiresAt}
+                    placeholder="تاريخ النهاية"
                   />
                 </Field>
                 <Field label="عدد الحصص">
@@ -906,19 +975,17 @@ export default function TraineesPage() {
 
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
             <Field label="بداية الاشتراك">
-              <Input
-                type="date"
+              <DatePicker
                 value={subStartDate}
-                onChange={(e) => setSubStartDate(e.target.value)}
-                dir="ltr"
+                onChange={setSubStartDate}
+                placeholder="تاريخ البداية"
               />
             </Field>
             <Field label="نهاية الاشتراك">
-              <Input
-                type="date"
+              <DatePicker
                 value={subExpiresAt}
-                onChange={(e) => setSubExpiresAt(e.target.value)}
-                dir="ltr"
+                onChange={setSubExpiresAt}
+                placeholder="تاريخ النهاية"
               />
             </Field>
             <Field label="عدد الحصص">
@@ -1060,6 +1127,88 @@ export default function TraineesPage() {
             disabled={freezeMutation.isPending || freezeDays <= 0}
           >
             {freezeMutation.isPending ? 'جاري التجميد...' : 'تأكيد التجميد'}
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Edit Trainee & Health Notes Modal */}
+      <Modal
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title={editTarget ? `تعديل بيانات: ${editTarget.fullName}` : 'تعديل المتدرب'}
+        subtitle="تحديث البيانات الأساسية والملاحظات الصحية للمتدرب"
+        maxWidth="max-w-lg"
+      >
+        <div className="space-y-3">
+          {editError ? (
+            <div className="rounded-xl border border-rose-800 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">
+              {editError}
+            </div>
+          ) : null}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Field label="الاسم الكامل *">
+              <Input
+                value={editFullName}
+                onChange={(e) => setEditFullName(e.target.value)}
+              />
+            </Field>
+            <Field label="رقم الهاتف *">
+              <Input
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                dir="ltr"
+              />
+            </Field>
+            <Field label="رقم الواتساب">
+              <Input
+                value={editWhatsapp}
+                onChange={(e) => setEditWhatsapp(e.target.value)}
+                dir="ltr"
+              />
+            </Field>
+            <Field label="اللعبة الأساسية">
+              <Select
+                value={editDiscipline}
+                onChange={(e) =>
+                  setEditDiscipline(e.target.value as Discipline)
+                }
+              >
+                {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          <Field label="ملاحظات صحية (إصابات / حساسية / أمراض مزمنة)">
+            <Input
+              placeholder="مثال: إصابة ركبة، حساسية صدر..."
+              value={editHealthNotes}
+              onChange={(e) => setEditHealthNotes(e.target.value)}
+            />
+          </Field>
+          <Field label="ملاحظات عامة">
+            <Input
+              placeholder="أي ملاحظات أخرى..."
+              value={editNotes}
+              onChange={(e) => setEditNotes(e.target.value)}
+            />
+          </Field>
+        </div>
+        <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+          <Button variant="ghost" onClick={() => setEditTarget(null)}>
+            إلغاء
+          </Button>
+          <Button
+            onClick={() => updateTrainee.mutate()}
+            disabled={
+              updateTrainee.isPending ||
+              !editFullName.trim() ||
+              !editPhone.trim()
+            }
+          >
+            {updateTrainee.isPending ? 'جاري الحفظ...' : 'حفظ التعديلات'}
           </Button>
         </div>
       </Modal>

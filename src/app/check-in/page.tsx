@@ -212,6 +212,12 @@ export default function CheckInPage() {
                           {t.coach ? `كابتن: ${t.coach.nameAr}` : 'أكاديمية مباشر'}
                           {sub ? ` • متبقي ${sub.remainingSessions} حصص` : ''}
                         </p>
+                        {t.healthNotes ? (
+                          <p className="text-[11px] text-rose-300 bg-rose-950/50 border border-rose-800/60 rounded-lg px-2 py-1 inline-flex items-center gap-1">
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
+                            <span>ملاحظات صحية: {t.healthNotes}</span>
+                          </p>
+                        ) : null}
                       </div>
                       <Button
                         size="sm"

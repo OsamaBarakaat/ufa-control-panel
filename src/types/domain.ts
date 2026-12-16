@@ -164,6 +164,7 @@ export interface Trainee {
   coachTrackId?: string | null;
   coachTrack?: { id: string; nameAr: string; nameEn?: string | null } | null;
   notes?: string;
+  healthNotes?: string | null;
   isActive: boolean;
   subscriptions?: Subscription[];
 }
