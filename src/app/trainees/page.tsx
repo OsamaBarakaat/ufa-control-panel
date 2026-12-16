@@ -521,10 +521,15 @@ export default function TraineesPage() {
                               <Button
                                 size="sm"
                                 variant="outline"
+                                disabled={resumeMutation.isPending}
                                 onClick={() => resumeMutation.mutate(sub.id)}
                               >
                                 <PlayCircle className="h-3.5 w-3.5" />
-                                <span>فك التجميد</span>
+                                <span>
+                                  {resumeMutation.isPending
+                                    ? 'جاري الفك...'
+                                    : 'فك التجميد'}
+                                </span>
                               </Button>
                             ) : null}
                           </div>
@@ -1009,7 +1014,7 @@ export default function TraineesPage() {
             onClick={() => recordPayment.mutate()}
             disabled={recordPayment.isPending}
           >
-            تأكيد الدفع
+            {recordPayment.isPending ? 'جاري السداد...' : 'تأكيد الدفع'}
           </Button>
         </div>
       </Modal>

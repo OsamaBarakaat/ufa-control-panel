@@ -2,12 +2,13 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Plus, Search } from 'lucide-react';
+import { Calendar, Edit2, Plus, Search, Trash2 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
 import { DatePicker } from '@/components/date-picker';
 import {
   Button,
   Card,
+  ConfirmModal,
   Field,
   Input,
   ListSkeleton,
@@ -33,6 +34,18 @@ export default function FinancePage() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [expModalOpen, setExpModalOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<{
+    id: string;
+    title: string;
+    category: string;
+    amount: string;
+    paymentMethod: PaymentMethod;
+  } | null>(null);
+  const [deleteExpenseTarget, setDeleteExpenseTarget] = useState<{
+    id: string;
+    title: string;
+    amount: string;
+  } | null>(null);
   const [expSearch, setExpSearch] = useState('');
   const [expPage, setExpPage] = useState(1);
 
@@ -117,22 +130,43 @@ export default function FinancePage() {
     [filteredExpenses, expPage],
   );
 
-  const addExpense = useMutation({
+  const invalidateFinance = () => {
+    qc.invalidateQueries({ queryKey: ['expenses'] });
+    qc.invalidateQueries({ queryKey: ['closing-daily'] });
+    qc.invalidateQueries({ queryKey: ['closing-monthly'] });
+    qc.invalidateQueries({ queryKey: ['owner-dashboard'] });
+  };
+
+  const saveExpense = useMutation({
     mutationFn: async () => {
-      await apiClient.post('/expenses', {
+      const payload = {
         title: expTitle,
         category: expCategory,
         amount: Number(expAmount),
         paymentMethod: expMethod,
-      });
+      };
+      if (editingExpense) {
+        await apiClient.patch(`/expenses/${editingExpense.id}`, payload);
+      } else {
+        await apiClient.post('/expenses', payload);
+      }
     },
     onSuccess: () => {
       setExpModalOpen(false);
+      setEditingExpense(null);
       setExpTitle('');
       setExpAmount(0);
-      qc.invalidateQueries({ queryKey: ['expenses'] });
-      qc.invalidateQueries({ queryKey: ['closing-daily'] });
-      qc.invalidateQueries({ queryKey: ['closing-monthly'] });
+      invalidateFinance();
+    },
+  });
+
+  const deleteExpense = useMutation({
+    mutationFn: async (id: string) => {
+      await apiClient.delete(`/expenses/${id}`);
+    },
+    onSuccess: () => {
+      setDeleteExpenseTarget(null);
+      invalidateFinance();
     },
   });
 
@@ -141,7 +175,16 @@ export default function FinancePage() {
       title="التقفيل اليومي والشهري والمصروفات"
       subtitle="مطابقة الخزينة (كاش / إنستا باي / فودافون كاش) وصافي الربح الحقيقي"
       actions={
-        <Button onClick={() => setExpModalOpen(true)}>
+        <Button
+          onClick={() => {
+            setEditingExpense(null);
+            setExpTitle('');
+            setExpCategory('SUPPLIES');
+            setExpAmount(0);
+            setExpMethod('CASH');
+            setExpModalOpen(true);
+          }}
+        >
           <Plus className="h-4 w-4" />
           <span>تسجيل مصروف</span>
         </Button>
@@ -287,17 +330,43 @@ export default function FinancePage() {
               {paginatedExpenses.items.map((e) => (
                 <div
                   key={e.id}
-                  className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm"
                 >
                   <div>
                     <span className="font-medium text-white">{e.title}</span>
                     <span className="mr-2 text-xs text-zinc-400">
-                      ({e.category} • {formatDateAr(e.incurredAt)})
+                      ({e.category} • {PAYMENT_METHOD_LABELS[e.paymentMethod]} • {formatDateAr(e.incurredAt)})
                     </span>
                   </div>
-                  <span className="font-bold text-rose-400">
-                    -{formatEgp(e.amount)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-rose-400">
+                      -{formatEgp(e.amount)}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditingExpense(e);
+                        setExpTitle(e.title);
+                        setExpCategory(e.category);
+                        setExpAmount(Number(e.amount));
+                        setExpMethod(e.paymentMethod);
+                        setExpModalOpen(true);
+                      }}
+                      title="تعديل المصروف"
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-rose-400 hover:text-rose-300 hover:bg-rose-950/50"
+                      onClick={() => setDeleteExpenseTarget(e)}
+                      title="حذف المصروف"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -312,8 +381,11 @@ export default function FinancePage() {
 
       <Modal
         open={expModalOpen}
-        onClose={() => setExpModalOpen(false)}
-        title="تسجيل مصروف تشغيلي"
+        onClose={() => {
+          setExpModalOpen(false);
+          setEditingExpense(null);
+        }}
+        title={editingExpense ? `تعديل المصروف: ${editingExpense.title}` : 'تسجيل مصروف تشغيلي'}
         maxWidth="max-w-md"
       >
         <div className="space-y-3">
@@ -357,17 +429,41 @@ export default function FinancePage() {
           </Field>
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
-          <Button variant="ghost" onClick={() => setExpModalOpen(false)}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setExpModalOpen(false);
+              setEditingExpense(null);
+            }}
+          >
             إلغاء
           </Button>
           <Button
-            onClick={() => addExpense.mutate()}
-            disabled={!expTitle || expAmount <= 0 || addExpense.isPending}
+            onClick={() => saveExpense.mutate()}
+            disabled={!expTitle || expAmount <= 0 || saveExpense.isPending}
           >
-            {addExpense.isPending ? 'جاري التسجيل...' : 'تسجيل المصروف'}
+            {saveExpense.isPending
+              ? 'جاري الحفظ...'
+              : editingExpense
+                ? 'حفظ التعديلات'
+                : 'تسجيل المصروف'}
           </Button>
         </div>
       </Modal>
+
+      <ConfirmModal
+        open={Boolean(deleteExpenseTarget)}
+        onClose={() => setDeleteExpenseTarget(null)}
+        onConfirm={() => {
+          if (deleteExpenseTarget) deleteExpense.mutate(deleteExpenseTarget.id);
+        }}
+        loading={deleteExpense.isPending}
+        message={
+          deleteExpenseTarget
+            ? `هل أنت متأكد من حذف المصروف "${deleteExpenseTarget.title}" (${formatEgp(deleteExpenseTarget.amount)})؟`
+            : ''
+        }
+      />
     </DashboardShell>
   );
 }

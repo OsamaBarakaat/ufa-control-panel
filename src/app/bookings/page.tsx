@@ -156,22 +156,29 @@ export default function BookingsPage() {
                 ) : null}
               </div>
 
-              <Select
-                className="w-44"
-                value={b.status}
-                onChange={(e) =>
-                  updateStatus.mutate({
-                    id: b.id,
-                    status: e.target.value as BookingStatus,
-                  })
-                }
-              >
-                {Object.entries(STATUS_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
+              <div className="flex items-center gap-2">
+                {updateStatus.isPending &&
+                updateStatus.variables?.id === b.id ? (
+                  <span className="text-xs text-orange-400">جاري التحديث...</span>
+                ) : null}
+                <Select
+                  className="w-44"
+                  disabled={updateStatus.isPending}
+                  value={b.status}
+                  onChange={(e) =>
+                    updateStatus.mutate({
+                      id: b.id,
+                      status: e.target.value as BookingStatus,
+                    })
+                  }
+                >
+                  {Object.entries(STATUS_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
             </div>
               ))}
             </div>

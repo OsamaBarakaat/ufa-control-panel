@@ -1113,7 +1113,7 @@ export default function WebsiteCmsPage() {
                 disabled={saveProgram.isPending}
               >
                 <Save className="h-4 w-4" />
-                <span>حفظ</span>
+                <span>{saveProgram.isPending ? 'جاري الحفظ...' : 'حفظ'}</span>
               </Button>
             </div>
           </div>

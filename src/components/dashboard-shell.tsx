@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useIsFetching, useIsMutating } from '@tanstack/react-query';
 import {
   Activity,
   Award,
@@ -11,6 +12,7 @@ import {
   CalendarCheck,
   Globe,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   QrCode,
@@ -128,6 +130,9 @@ export function DashboardShell({
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const isFetching = useIsFetching();
+  const isMutating = useIsMutating();
+  const isBusy = isFetching > 0 || isMutating > 0;
 
   useEffect(() => {
     if (!loading && !user) {
@@ -247,6 +252,11 @@ export function DashboardShell({
 
       {/* Main Content */}
       <main className="flex-1 min-w-0">
+        {isBusy ? (
+          <div className="no-print fixed top-0 left-0 right-0 z-50 h-0.5 bg-zinc-900 overflow-hidden">
+            <div className="h-full w-1/3 bg-orange-500 animate-pulse" />
+          </div>
+        ) : null}
         <header className="no-print sticky top-0 z-30 border-b border-zinc-800 bg-zinc-950/85 backdrop-blur px-4 py-3 md:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -265,7 +275,15 @@ export function DashboardShell({
                 ) : null}
               </div>
             </div>
-            {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+            <div className="flex items-center gap-2">
+              {isBusy ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-1 text-[11px] font-medium text-orange-300">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>{isMutating > 0 ? 'جاري الحفظ...' : 'جاري التحميل...'}</span>
+                </span>
+              ) : null}
+              {actions}
+            </div>
           </div>
         </header>
 

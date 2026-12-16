@@ -593,6 +593,7 @@ export default function LeadsPage() {
 
                       <Select
                         className="w-40 py-1.5 text-xs"
+                        disabled={updateStatus.isPending}
                         value={lead.status}
                         onChange={(e) =>
                           updateStatus.mutate({
