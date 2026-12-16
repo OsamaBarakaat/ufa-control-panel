@@ -29,7 +29,7 @@ import {
   Input,
   ListSkeleton,
   Modal,
-  paginate,
+  PAGE_SIZE,
   Pagination,
   Select,
   StatCard,
@@ -47,6 +47,7 @@ import type {
   LeadSource,
   LeadStats,
   LeadStatus,
+  PaginatedResponse,
 } from '@/types/domain';
 
 const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
@@ -201,15 +202,23 @@ export default function LeadsPage() {
     return params;
   }, [filterTab, sourceFilter, search]);
 
-  const { data: leads = [], isLoading } = useQuery({
-    queryKey: ['leads', queryParams],
+  const { data: leadsData, isLoading } = useQuery({
+    queryKey: ['leads', queryParams, page],
     queryFn: async () => {
-      const { data } = await apiClient.get<Lead[]>('/leads', {
-        params: queryParams,
+      const { data } = await apiClient.get<PaginatedResponse<Lead>>('/leads', {
+        params: {
+          ...queryParams,
+          page,
+          pageSize: PAGE_SIZE,
+        },
       });
       return data;
     },
+    placeholderData: (prev) => prev,
   });
+
+  const leads = leadsData?.items ?? [];
+  const totalLeads = leadsData?.total ?? 0;
 
   const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ['leads-stats'],
@@ -218,11 +227,6 @@ export default function LeadsPage() {
       return data;
     },
   });
-
-  const paginatedLeads = useMemo(
-    () => paginate(leads, page),
-    [leads, page],
-  );
 
   const invalidateLeads = () => {
     qc.invalidateQueries({ queryKey: ['leads'] });
@@ -507,7 +511,7 @@ export default function LeadsPage() {
           </div>
         ) : (
           <>
-            {paginatedLeads.items.map((lead) => {
+            {leads.map((lead) => {
             const reminder = getReminderBadge(lead);
             const waPhone = lead.whatsappPhone || lead.phone;
             const notesCount = lead.leadNotes?.length ?? 0;
@@ -637,8 +641,8 @@ export default function LeadsPage() {
             );
             })}
             <Pagination
-              page={paginatedLeads.currentPage}
-              totalItems={leads.length}
+              page={page}
+              totalItems={totalLeads}
               onPageChange={setPage}
             />
           </>

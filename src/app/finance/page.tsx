@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Edit2, Plus, Search, Trash2 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
@@ -13,14 +13,14 @@ import {
   Input,
   ListSkeleton,
   Modal,
-  paginate,
+  PAGE_SIZE,
   Pagination,
   Select,
   StatCard,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { formatDateAr, formatEgp, PAYMENT_METHOD_LABELS } from '@/lib/formatters';
-import type { PaymentMethod } from '@/types/domain';
+import type { PaginatedResponse, PaymentMethod } from '@/types/domain';
 
 type Preset = 'today' | 'week' | 'month' | 'custom';
 
@@ -98,11 +98,11 @@ export default function FinancePage() {
     },
   });
 
-  const { data: expenses = [], isLoading: expLoading } = useQuery({
-    queryKey: ['expenses'],
+  const { data: expData, isLoading: expLoading } = useQuery({
+    queryKey: ['expenses', expPage, expSearch],
     queryFn: async () => {
       const { data } = await apiClient.get<
-        Array<{
+        PaginatedResponse<{
           id: string;
           title: string;
           category: string;
@@ -110,25 +110,20 @@ export default function FinancePage() {
           paymentMethod: PaymentMethod;
           incurredAt: string;
         }>
-      >('/expenses');
+      >('/expenses', {
+        params: {
+          page: expPage,
+          pageSize: PAGE_SIZE,
+          ...(expSearch.trim() ? { q: expSearch.trim() } : {}),
+        },
+      });
       return data;
     },
+    placeholderData: (prev) => prev,
   });
 
-  const filteredExpenses = useMemo(() => {
-    const q = expSearch.trim().toLowerCase();
-    if (!q) return expenses;
-    return expenses.filter(
-      (e) =>
-        e.title.toLowerCase().includes(q) ||
-        e.category.toLowerCase().includes(q),
-    );
-  }, [expenses, expSearch]);
-
-  const paginatedExpenses = useMemo(
-    () => paginate(filteredExpenses, expPage),
-    [filteredExpenses, expPage],
-  );
+  const expenses = expData?.items ?? [];
+  const totalExpenses = expData?.total ?? 0;
 
   const invalidateFinance = () => {
     qc.invalidateQueries({ queryKey: ['expenses'] });
@@ -320,14 +315,14 @@ export default function FinancePage() {
         </div>
         {expLoading ? (
           <ListSkeleton count={4} />
-        ) : filteredExpenses.length === 0 ? (
+        ) : expenses.length === 0 ? (
           <p className="text-sm text-zinc-400 py-6 text-center">
             لا توجد مصروفات مطابقة.
           </p>
         ) : (
           <>
             <div className="space-y-2">
-              {paginatedExpenses.items.map((e) => (
+              {expenses.map((e) => (
                 <div
                   key={e.id}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm"
@@ -371,8 +366,8 @@ export default function FinancePage() {
               ))}
             </div>
             <Pagination
-              page={paginatedExpenses.currentPage}
-              totalItems={filteredExpenses.length}
+              page={expPage}
+              totalItems={totalExpenses}
               onPageChange={setExpPage}
             />
           </>

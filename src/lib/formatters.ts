@@ -1,6 +1,11 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { AuthUser, Discipline, PaymentMethod } from '@/types/domain';
+import type {
+  AuthUser,
+  Discipline,
+  PaymentMethod,
+  SubscriptionStatus,
+} from '@/types/domain';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -44,6 +49,14 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   CASH: 'كاش (نقدي)',
   INSTAPAY: 'إنستا باي (InstaPay)',
   VODAFONE_CASH: 'فودافون كاش',
+};
+
+export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
+  ACTIVE: 'نشط',
+  FROZEN: 'مجمد',
+  EXPIRED: 'منتهي الصلاحية',
+  COMPLETED: 'مكتمل الحصص',
+  CANCELLED: 'ملغي',
 };
 
 export const DISCIPLINE_LABELS: Record<Discipline, string> = {

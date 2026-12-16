@@ -202,6 +202,14 @@ export interface BookingRequest {
   createdAt: string;
 }
 
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 export interface LeadNote {
   id: string;
   leadId: string;

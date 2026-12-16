@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit3, HeartPulse, PauseCircle, PlayCircle, Plus, Search, Wallet } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
@@ -13,7 +13,7 @@ import {
   Input,
   ListSkeleton,
   Modal,
-  paginate,
+  PAGE_SIZE,
   Pagination,
   Select,
 } from '@/components/ui';
@@ -22,11 +22,13 @@ import {
   DISCIPLINE_LABELS,
   formatDateAr,
   formatEgp,
+  SUBSCRIPTION_STATUS_LABELS,
 } from '@/lib/formatters';
 import type {
   Coach,
   Discipline,
   OwnershipType,
+  PaginatedResponse,
   PaymentMethod,
   Trainee,
 } from '@/types/domain';
@@ -123,15 +125,35 @@ export default function TraineesPage() {
   const [freezeDays, setFreezeDays] = useState(7);
   const [freezeReason, setFreezeReason] = useState('طلب المتدرب');
 
-  const { data: trainees = [], isLoading } = useQuery({
-    queryKey: ['trainees', search],
+  const { data: traineesData, isLoading } = useQuery({
+    queryKey: ['trainees', page, search, statusFilter],
     queryFn: async () => {
-      const { data } = await apiClient.get<Trainee[]>('/trainees', {
-        params: search ? { q: search } : undefined,
+      const { data } = await apiClient.get<
+        PaginatedResponse<Trainee> & {
+          counts?: Record<TraineeFilter, number>;
+        }
+      >('/trainees', {
+        params: {
+          page,
+          pageSize: PAGE_SIZE,
+          ...(search.trim() ? { q: search.trim() } : {}),
+          ...(statusFilter !== 'ALL' ? { status: statusFilter } : {}),
+        },
       });
       return data;
     },
+    placeholderData: (prev) => prev,
   });
+
+  const trainees = traineesData?.items ?? [];
+  const totalTrainees = traineesData?.total ?? 0;
+  const filterCounts = traineesData?.counts ?? {
+    ALL: totalTrainees,
+    ACTIVE: 0,
+    EXPIRING: 0,
+    ENDED: 0,
+    BALANCE_DUE: 0,
+  };
 
   const { data: coaches = [] } = useQuery({
     queryKey: ['coaches-list'],
@@ -140,64 +162,6 @@ export default function TraineesPage() {
       return data;
     },
   });
-
-  const filterCounts = useMemo(() => {
-    let active = 0;
-    let expiring = 0;
-    let ended = 0;
-    let balanceDue = 0;
-
-    for (const t of trainees) {
-      const subs = t.subscriptions ?? [];
-      const hasActive = subs.some((s) => s.status === 'ACTIVE');
-      const hasExpiring = subs.some((s) => isExpiringSub(s));
-      const hasEndedOnly =
-        !hasActive &&
-        subs.some((s) => s.status === 'COMPLETED' || s.status === 'EXPIRED');
-      const hasBalance = subs.some((s) => Number(s.remainingBalance) > 0);
-
-      if (hasActive) active++;
-      if (hasExpiring) expiring++;
-      if (hasEndedOnly) ended++;
-      if (hasBalance) balanceDue++;
-    }
-
-    return {
-      ALL: trainees.length,
-      ACTIVE: active,
-      EXPIRING: expiring,
-      ENDED: ended,
-      BALANCE_DUE: balanceDue,
-    };
-  }, [trainees]);
-
-  const filteredTrainees = useMemo(() => {
-    if (statusFilter === 'ALL') return trainees;
-    return trainees.filter((t) => {
-      const subs = t.subscriptions ?? [];
-      if (statusFilter === 'ACTIVE') {
-        return subs.some((s) => s.status === 'ACTIVE');
-      }
-      if (statusFilter === 'EXPIRING') {
-        return subs.some((s) => isExpiringSub(s));
-      }
-      if (statusFilter === 'ENDED') {
-        return (
-          !subs.some((s) => s.status === 'ACTIVE') &&
-          subs.some((s) => s.status === 'COMPLETED' || s.status === 'EXPIRED')
-        );
-      }
-      if (statusFilter === 'BALANCE_DUE') {
-        return subs.some((s) => Number(s.remainingBalance) > 0);
-      }
-      return true;
-    });
-  }, [trainees, statusFilter]);
-
-  const paginatedTrainees = useMemo(
-    () => paginate(filteredTrainees, page),
-    [filteredTrainees, page],
-  );
 
   const invalidateAllRelated = () => {
     qc.invalidateQueries({ queryKey: ['trainees'] });
@@ -446,14 +410,14 @@ export default function TraineesPage() {
 
         {isLoading ? (
           <ListSkeleton count={5} />
-        ) : filteredTrainees.length === 0 ? (
+        ) : trainees.length === 0 ? (
           <p className="text-sm text-zinc-400 py-8 text-center">
             لا توجد نتائج مطابقة.
           </p>
         ) : (
           <>
             <div className="space-y-3">
-              {paginatedTrainees.items.map((t) => {
+              {trainees.map((t) => {
               const subs = t.subscriptions ?? [];
               return (
                 <div
@@ -529,7 +493,7 @@ export default function TraineesPage() {
                                     : 'danger'
                               }
                             >
-                              {sub.status}
+                              {SUBSCRIPTION_STATUS_LABELS[sub.status] ?? sub.status}
                             </Badge>
                             {sub.coach ? (
                               <Badge tone="info">
@@ -610,8 +574,8 @@ export default function TraineesPage() {
             })}
             </div>
             <Pagination
-              page={paginatedTrainees.currentPage}
-              totalItems={filteredTrainees.length}
+              page={page}
+              totalItems={totalTrainees}
               onPageChange={setPage}
             />
           </>

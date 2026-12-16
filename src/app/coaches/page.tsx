@@ -33,6 +33,7 @@ import {
   Field,
   Input,
   Modal,
+  PAGE_SIZE,
   paginate,
   Pagination,
   Select,
@@ -46,6 +47,7 @@ import type {
   CoachCompensationType,
   CoachTrack,
   Discipline,
+  PaginatedResponse,
 } from '@/types/domain';
 
 interface SettlementData {
@@ -125,13 +127,26 @@ export default function CoachesPage() {
   const [coachPage, setCoachPage] = useState(1);
   const [settlementPage, setSettlementPage] = useState(1);
 
-  const { data: coaches = [], isLoading } = useQuery({
-    queryKey: ['coaches'],
+  const { data: coachesData, isLoading } = useQuery({
+    queryKey: ['coaches', coachPage, coachSearch],
     queryFn: async () => {
-      const { data } = await apiClient.get<Coach[]>('/coaches');
+      const { data } = await apiClient.get<PaginatedResponse<Coach>>(
+        '/coaches',
+        {
+          params: {
+            page: coachPage,
+            pageSize: PAGE_SIZE,
+            ...(coachSearch.trim() ? { q: coachSearch.trim() } : {}),
+          },
+        },
+      );
       return data;
     },
+    placeholderData: (prev) => prev,
   });
+
+  const coaches = coachesData?.items ?? [];
+  const totalCoaches = coachesData?.total ?? 0;
 
   const {
     data: settlement,
@@ -154,22 +169,6 @@ export default function CoachesPage() {
     },
     enabled: Boolean(selectedCoachId),
   });
-
-  const filteredCoaches = useMemo(() => {
-    const q = coachSearch.trim().toLowerCase();
-    if (!q) return coaches;
-    return coaches.filter(
-      (c) =>
-        c.nameAr.toLowerCase().includes(q) ||
-        c.nameEn.toLowerCase().includes(q) ||
-        (c.phone ?? '').includes(q),
-    );
-  }, [coaches, coachSearch]);
-
-  const paginatedCoaches = useMemo(
-    () => paginate(filteredCoaches, coachPage),
-    [filteredCoaches, coachPage],
-  );
 
   const paginatedSettlementPayments = useMemo(
     () => paginate(settlement?.payments ?? [], settlementPage),
@@ -417,14 +416,14 @@ export default function CoachesPage() {
 
       {isLoading ? (
         <CardGridSkeleton count={6} />
-      ) : filteredCoaches.length === 0 ? (
+      ) : coaches.length === 0 ? (
         <Card className="py-10 text-center text-sm text-zinc-400">
           لا توجد نتائج مطابقة.
         </Card>
       ) : (
         <>
           <div className="no-print grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {paginatedCoaches.items.map((c) => (
+            {coaches.map((c) => (
             <Card
               key={c.id}
               className="group overflow-hidden p-0 flex flex-col justify-between"
@@ -765,8 +764,8 @@ export default function CoachesPage() {
             ))}
           </div>
           <Pagination
-            page={paginatedCoaches.currentPage}
-            totalItems={filteredCoaches.length}
+            page={coachPage}
+            totalItems={totalCoaches}
             onPageChange={setCoachPage}
           />
         </>

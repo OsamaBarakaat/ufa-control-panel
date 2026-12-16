@@ -11,12 +11,13 @@ import {
   Field,
   Input,
   ListSkeleton,
-  paginate,
+  PAGE_SIZE,
   Pagination,
   Textarea,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { formatDateAr } from '@/lib/formatters';
+import type { PaginatedResponse } from '@/types/domain';
 
 interface ExpiringSub {
   id: string;
@@ -60,96 +61,106 @@ export default function ExpiringPage() {
   );
   const [queueIndex, setQueueIndex] = useState<number | null>(null);
 
-  const { data: expiringItems = [], isLoading: expiringLoading } = useQuery({
-    queryKey: ['expiring-soon'],
+  const { data: expiringData, isLoading: expiringLoading } = useQuery({
+    queryKey: ['expiring-soon', mode === 'expiring' ? page : 1, mode === 'expiring' ? search : ''],
     queryFn: async () => {
-      const { data } = await apiClient.get<ExpiringSub[]>(
+      const { data } = await apiClient.get<PaginatedResponse<ExpiringSub>>(
         '/subscriptions/expiring-soon',
+        {
+          params: {
+            page: mode === 'expiring' ? page : 1,
+            pageSize: PAGE_SIZE,
+            ...(mode === 'expiring' && search.trim() ? { q: search.trim() } : {}),
+          },
+        },
       );
       return data;
     },
+    placeholderData: (prev) => prev,
   });
 
-  const { data: endedItems = [], isLoading: endedLoading } = useQuery({
-    queryKey: ['ended-subscriptions'],
+  const { data: endedData, isLoading: endedLoading } = useQuery({
+    queryKey: ['ended-subscriptions', mode === 'ended' ? page : 1, mode === 'ended' ? search : ''],
     queryFn: async () => {
-      const { data } = await apiClient.get<ExpiringSub[]>(
+      const { data } = await apiClient.get<PaginatedResponse<ExpiringSub>>(
         '/subscriptions/ended',
+        {
+          params: {
+            page: mode === 'ended' ? page : 1,
+            pageSize: PAGE_SIZE,
+            ...(mode === 'ended' && search.trim() ? { q: search.trim() } : {}),
+          },
+        },
       );
       return data;
     },
+    placeholderData: (prev) => prev,
   });
 
-  const { data: allTrainees = [], isLoading: allLoading } = useQuery({
-    queryKey: ['trainees-for-whatsapp'],
+  const { data: allTraineesData, isLoading: allLoading } = useQuery({
+    queryKey: ['trainees-for-whatsapp', page, search],
     queryFn: async () => {
-      const { data } = await apiClient.get<TraineeRow[]>('/trainees');
+      const { data } = await apiClient.get<PaginatedResponse<TraineeRow>>(
+        '/trainees',
+        {
+          params: {
+            page,
+            pageSize: PAGE_SIZE,
+            ...(search.trim() ? { q: search.trim() } : {}),
+          },
+        },
+      );
       return data;
     },
     enabled: mode === 'all',
+    placeholderData: (prev) => prev,
   });
 
+  const expiringItems = expiringData?.items ?? [];
+  const endedItems = endedData?.items ?? [];
+  const allTrainees = allTraineesData?.items ?? [];
+
+  const totalItems =
+    mode === 'expiring'
+      ? (expiringData?.total ?? 0)
+      : mode === 'ended'
+        ? (endedData?.total ?? 0)
+        : (allTraineesData?.total ?? 0);
+
   const normalizedList = useMemo(() => {
-    const q = search.trim().toLowerCase();
     if (mode === 'expiring') {
-      return expiringItems
-        .map((sub) => ({
-          id: sub.id,
-          name: sub.trainee.fullName,
-          phone: sub.trainee.whatsappPhone || sub.trainee.phone,
-          coachName: sub.coach?.nameAr,
-          badge1: `متبقي ${sub.remainingSessions} حصص`,
-          badge2: `ينتهي ${formatDateAr(sub.expiresAt)}`,
-        }))
-        .filter(
-          (x) =>
-            !q ||
-            x.name.toLowerCase().includes(q) ||
-            x.phone.includes(q),
-        );
+      return expiringItems.map((sub) => ({
+        id: sub.id,
+        name: sub.trainee.fullName,
+        phone: sub.trainee.whatsappPhone || sub.trainee.phone,
+        coachName: sub.coach?.nameAr,
+        badge1: `متبقي ${sub.remainingSessions} حصص`,
+        badge2: `ينتهي ${formatDateAr(sub.expiresAt)}`,
+      }));
     }
     if (mode === 'ended') {
-      return endedItems
-        .map((sub) => ({
-          id: sub.id,
-          name: sub.trainee.fullName,
-          phone: sub.trainee.whatsappPhone || sub.trainee.phone,
-          coachName: sub.coach?.nameAr,
-          badge1:
-            sub.status === 'COMPLETED' ? 'مكتمل (0 حصص)' : 'منتهي الصلاحية',
-          badge2:
-            Number(sub.remainingBalance ?? 0) > 0
-              ? `متبقي ${Number(sub.remainingBalance)} ج.م`
-              : `انتهى ${formatDateAr(sub.expiresAt)}`,
-        }))
-        .filter(
-          (x) =>
-            !q ||
-            x.name.toLowerCase().includes(q) ||
-            x.phone.includes(q),
-        );
+      return endedItems.map((sub) => ({
+        id: sub.id,
+        name: sub.trainee.fullName,
+        phone: sub.trainee.whatsappPhone || sub.trainee.phone,
+        coachName: sub.coach?.nameAr,
+        badge1:
+          sub.status === 'COMPLETED' ? 'مكتمل الحصص' : 'منتهي الصلاحية',
+        badge2:
+          Number(sub.remainingBalance ?? 0) > 0
+            ? `متبقي ${Number(sub.remainingBalance)} ج.م`
+            : `انتهى ${formatDateAr(sub.expiresAt)}`,
+      }));
     }
-    return allTrainees
-      .map((t) => ({
-        id: t.id,
-        name: t.fullName,
-        phone: t.whatsappPhone || t.phone,
-        coachName: t.coach?.nameAr,
-        badge1: t.code,
-        badge2: '',
-      }))
-      .filter(
-        (x) =>
-          !q ||
-          x.name.toLowerCase().includes(q) ||
-          x.phone.includes(q),
-      );
-  }, [mode, expiringItems, endedItems, allTrainees, search]);
-
-  const paginatedRecipients = useMemo(
-    () => paginate(normalizedList, page),
-    [normalizedList, page],
-  );
+    return allTrainees.map((t) => ({
+      id: t.id,
+      name: t.fullName,
+      phone: t.whatsappPhone || t.phone,
+      coachName: t.coach?.nameAr,
+      badge1: t.code,
+      badge2: '',
+    }));
+  }, [mode, expiringItems, endedItems, allTrainees]);
 
   const selectedRecipients = useMemo(
     () => normalizedList.filter((r) => selectedIds.includes(r.id)),
@@ -217,7 +228,7 @@ export default function ExpiringPage() {
               clearSelection();
             }}
           >
-            قرب الانتهاء ({expiringItems.length})
+            قرب الانتهاء ({expiringData?.total ?? 0})
           </Button>
           <Button
             variant={mode === 'ended' ? 'primary' : 'outline'}
@@ -227,7 +238,7 @@ export default function ExpiringPage() {
               clearSelection();
             }}
           >
-            اشتراكهم انتهى ({endedItems.length})
+            اشتراكهم انتهى ({endedData?.total ?? 0})
           </Button>
           <Button
             variant={mode === 'all' ? 'primary' : 'outline'}
@@ -349,7 +360,7 @@ export default function ExpiringPage() {
           </p>
         ) : (
           <>
-            {paginatedRecipients.items.map((item) => {
+            {normalizedList.map((item) => {
               const checked = selectedIds.includes(item.id);
               const waUrl = buildCustomWaUrl(
                 item.phone,
@@ -397,8 +408,8 @@ export default function ExpiringPage() {
               );
             })}
             <Pagination
-              page={paginatedRecipients.currentPage}
-              totalItems={normalizedList.length}
+              page={page}
+              totalItems={totalItems}
               onPageChange={setPage}
             />
           </>

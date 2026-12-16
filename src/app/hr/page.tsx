@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit2, Eye, Plus, Search, Trash2, Wallet } from 'lucide-react';
@@ -13,13 +13,14 @@ import {
   Field,
   Input,
   Modal,
-  paginate,
+  PAGE_SIZE,
   Pagination,
   Select,
   TableSkeleton,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { formatEgp } from '@/lib/formatters';
+import type { PaginatedResponse } from '@/types/domain';
 
 interface PayrollRow {
   id: string;
@@ -61,28 +62,26 @@ export default function HrPage() {
   const [adjReason, setAdjReason] = useState('');
   const [adjDate, setAdjDate] = useState('');
 
-  const { data: payroll = [], isLoading } = useQuery({
-    queryKey: ['hr-payroll'],
+  const { data: payrollData, isLoading } = useQuery({
+    queryKey: ['hr-payroll', page, search],
     queryFn: async () => {
-      const { data } = await apiClient.get<PayrollRow[]>('/hr/payroll');
+      const { data } = await apiClient.get<PaginatedResponse<PayrollRow>>(
+        '/hr/payroll',
+        {
+          params: {
+            page,
+            pageSize: PAGE_SIZE,
+            ...(search.trim() ? { q: search.trim() } : {}),
+          },
+        },
+      );
       return data;
     },
+    placeholderData: (prev) => prev,
   });
 
-  const filteredPayroll = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return payroll;
-    return payroll.filter(
-      (p) =>
-        p.fullName.toLowerCase().includes(q) ||
-        p.jobTitle.toLowerCase().includes(q),
-    );
-  }, [payroll, search]);
-
-  const paginatedPayroll = useMemo(
-    () => paginate(filteredPayroll, page),
-    [filteredPayroll, page],
-  );
+  const payroll = payrollData?.items ?? [];
+  const totalPayroll = payrollData?.total ?? 0;
 
   const { data: staffList = [] } = useQuery({
     queryKey: ['hr-staff'],
@@ -217,7 +216,7 @@ export default function HrPage() {
         </div>
         {isLoading ? (
           <TableSkeleton rows={5} cols={8} />
-        ) : filteredPayroll.length === 0 ? (
+        ) : payroll.length === 0 ? (
           <p className="text-sm text-zinc-500">لا توجد نتائج مطابقة.</p>
         ) : (
           <>
@@ -236,7 +235,7 @@ export default function HrPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800">
-                  {paginatedPayroll.items.map((p) => (
+                  {payroll.map((p) => (
                   <tr key={p.id} className="hover:bg-zinc-950/60">
                     <td className="py-2.5 font-semibold text-white">
                       <Link
@@ -286,8 +285,8 @@ export default function HrPage() {
               </table>
             </div>
             <Pagination
-              page={paginatedPayroll.currentPage}
-              totalItems={filteredPayroll.length}
+              page={page}
+              totalItems={totalPayroll}
               onPageChange={setPage}
             />
           </>

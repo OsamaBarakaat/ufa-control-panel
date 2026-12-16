@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
@@ -10,13 +10,13 @@ import {
   Card,
   Input,
   ListSkeleton,
-  paginate,
+  PAGE_SIZE,
   Pagination,
   Select,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { formatDateAr } from '@/lib/formatters';
-import type { BookingRequest, BookingStatus } from '@/types/domain';
+import type { BookingRequest, BookingStatus, PaginatedResponse } from '@/types/domain';
 
 const STATUS_LABELS: Record<BookingStatus, string> = {
   NEW: 'جديد',
@@ -32,32 +32,27 @@ export default function BookingsPage() {
   const [statusFilter, setStatusFilter] = useState<BookingStatus | 'ALL'>('ALL');
   const [page, setPage] = useState(1);
 
-  const { data: bookings = [], isLoading } = useQuery({
-    queryKey: ['bookings'],
+  const { data, isLoading } = useQuery({
+    queryKey: ['bookings', page, search, statusFilter],
     queryFn: async () => {
-      const { data } = await apiClient.get<BookingRequest[]>('/bookings');
+      const { data } = await apiClient.get<PaginatedResponse<BookingRequest>>(
+        '/bookings',
+        {
+          params: {
+            page,
+            pageSize: PAGE_SIZE,
+            ...(search.trim() ? { q: search.trim() } : {}),
+            ...(statusFilter !== 'ALL' ? { status: statusFilter } : {}),
+          },
+        },
+      );
       return data;
     },
+    placeholderData: (prev) => prev,
   });
 
-  const filteredBookings = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return bookings.filter((b) => {
-      if (statusFilter !== 'ALL' && b.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        b.athleteName.toLowerCase().includes(q) ||
-        b.phone.includes(q) ||
-        b.programLabel.toLowerCase().includes(q) ||
-        (b.notes ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [bookings, search, statusFilter]);
-
-  const paginatedBookings = useMemo(
-    () => paginate(filteredBookings, page),
-    [filteredBookings, page],
-  );
+  const bookings = data?.items ?? [];
+  const totalBookings = data?.total ?? 0;
 
   const updateStatus = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: BookingStatus }) => {
@@ -118,14 +113,14 @@ export default function BookingsPage() {
 
         {isLoading ? (
           <ListSkeleton count={4} />
-        ) : filteredBookings.length === 0 ? (
+        ) : bookings.length === 0 ? (
           <p className="text-sm text-zinc-400 text-center py-6">
             لا توجد حجوزات مطابقة حالياً.
           </p>
         ) : (
           <>
             <div className="space-y-3">
-              {paginatedBookings.items.map((b) => (
+              {bookings.map((b) => (
             <div
               key={b.id}
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-4"
@@ -183,8 +178,8 @@ export default function BookingsPage() {
               ))}
             </div>
             <Pagination
-              page={paginatedBookings.currentPage}
-              totalItems={filteredBookings.length}
+              page={page}
+              totalItems={totalBookings}
               onPageChange={setPage}
             />
           </>
