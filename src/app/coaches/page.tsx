@@ -53,6 +53,7 @@ interface SettlementData {
     id: string;
     nameAr: string;
     nameEn: string;
+    discipline: Discipline;
     compensationType: CoachCompensationType;
     commissionPercent: number;
     monthlySalary: number;
@@ -471,7 +472,72 @@ export default function CoachesPage() {
                   <p className="text-xs text-zinc-300 line-clamp-2">
                     {c.websiteTitleAr}
                   </p>
-                  {c.compensationType === 'PER_SESSION' && (!c.tracks || c.tracks.length === 0) ? (
+
+                  {/* Base Program (always from Coach's main setup) */}
+                  {c.tracks && c.tracks.length > 0 ? (
+                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 px-2.5 py-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white truncate">
+                            الأساسي: {DISCIPLINE_LABELS[c.discipline]}
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            {c.compensationType === 'PER_SESSION'
+                              ? `${formatEgp(c.sessionRate ?? 0)} / سيشن • ${c.unsettledSessionsCount ?? 0} سيشن (${formatEgp((c.unsettledSessionsCount ?? 0) * Number(c.sessionRate ?? 0))})`
+                              : c.compensationType === 'SALARY'
+                                ? `مرتب ${formatEgp(c.monthlySalary)}`
+                                : c.compensationType === 'BOTH'
+                                  ? `مرتب ${formatEgp(c.monthlySalary)} + ${c.commissionPercent}%`
+                                  : `${c.commissionPercent}% عمولة`}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setSettlementPage(1);
+                            setSelectedTrackId('base');
+                            setSelectedCoachId(c.id);
+                          }}
+                          title="تسوية البرنامج الأساسي"
+                        >
+                          تسوية
+                        </Button>
+                      </div>
+                      {c.compensationType === 'PER_SESSION' ? (
+                        <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={
+                              adjustSessionsMutation.isPending ||
+                              (c.unsettledSessionsCount ?? 0) <= 0
+                            }
+                            onClick={() =>
+                              adjustSessionsMutation.mutate({
+                                coachId: c.id,
+                                delta: -1,
+                              })
+                            }
+                          >
+                            - سيشن
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={adjustSessionsMutation.isPending}
+                            onClick={() =>
+                              adjustSessionsMutation.mutate({
+                                coachId: c.id,
+                                delta: 1,
+                              })
+                            }
+                          >
+                            + سيشن
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : c.compensationType === 'PER_SESSION' ? (
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2">
                       <div className="text-xs">
                         <span className="text-zinc-400">السيشنات: </span>
@@ -517,11 +583,11 @@ export default function CoachesPage() {
                     </div>
                   ) : null}
 
-                  {/* Coach Tracks / Programs (Multiple accounts per coach) */}
+                  {/* Additional Coach Tracks / Programs */}
                   <div className="space-y-1.5 pt-1">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-zinc-400">
-                        البرامج والحسابات ({c.tracks?.length ?? 0})
+                        برامج إضافية ({c.tracks?.length ?? 0})
                       </span>
                       <button
                         type="button"
@@ -538,7 +604,7 @@ export default function CoachesPage() {
                         }}
                         className="text-[11px] text-orange-400 hover:text-orange-300 font-medium cursor-pointer"
                       >
-                        + إضافة برنامج / حساب
+                        + إضافة برنامج إضافي
                       </button>
                     </div>
 
@@ -715,7 +781,13 @@ export default function CoachesPage() {
         }}
         title={
           settlement
-            ? `كشف تسوية — ${settlement.coach.nameAr}${settlement.activeTrack ? ` (${settlement.activeTrack.nameAr})` : ''} • ${COMP_LABELS[settlement.coach.compensationType]}`
+            ? `كشف تسوية — ${settlement.coach.nameAr} (${
+                selectedTrackId === 'base'
+                  ? `الأساسي: ${DISCIPLINE_LABELS[settlement.coach.discipline]}`
+                  : settlement.activeTrack
+                    ? settlement.activeTrack.nameAr
+                    : 'كل البرامج'
+              }) • ${COMP_LABELS[settlement.coach.compensationType]}`
             : 'كشف التسوية الشهري'
         }
         maxWidth="max-w-4xl"
@@ -725,16 +797,16 @@ export default function CoachesPage() {
             <button
               type="button"
               onClick={() => {
-                setSelectedTrackId(null);
+                setSelectedTrackId('base');
                 setSettlementPage(1);
               }}
               className={`rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer border ${
-                selectedTrackId === null
+                selectedTrackId === 'base'
                   ? 'bg-orange-500 text-zinc-950 border-orange-500 font-semibold'
                   : 'bg-zinc-950/70 text-zinc-300 border-zinc-800 hover:bg-zinc-800'
               }`}
             >
-              كل البرامج
+              البرنامج الأساسي ({DISCIPLINE_LABELS[settlement.coach.discipline]})
             </button>
             {settlement.tracks.map((tr) => (
               <button
@@ -753,6 +825,20 @@ export default function CoachesPage() {
                 {tr.nameAr}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTrackId(null);
+                setSettlementPage(1);
+              }}
+              className={`rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer border ${
+                selectedTrackId === null
+                  ? 'bg-orange-500 text-zinc-950 border-orange-500 font-semibold'
+                  : 'bg-zinc-950/70 text-zinc-300 border-zinc-800 hover:bg-zinc-800'
+              }`}
+            >
+              كل البرامج (مجمع)
+            </button>
           </div>
         ) : null}
         {settlement ? (
@@ -845,7 +931,7 @@ export default function CoachesPage() {
                   onClick={() =>
                     adjustSessionsMutation.mutate({
                       coachId: settlement.coach.id,
-                      trackId: selectedTrackId,
+                      trackId: selectedTrackId === 'base' ? null : selectedTrackId,
                       delta: -1,
                     })
                   }
@@ -858,7 +944,7 @@ export default function CoachesPage() {
                   onClick={() =>
                     adjustSessionsMutation.mutate({
                       coachId: settlement.coach.id,
-                      trackId: selectedTrackId,
+                      trackId: selectedTrackId === 'base' ? null : selectedTrackId,
                       delta: 1,
                     })
                   }

@@ -640,7 +640,13 @@ export default function TraineesPage() {
                       value={coachTrackId}
                       onChange={(e) => setCoachTrackId(e.target.value)}
                     >
-                      <option value="">الحساب العام للكابتن</option>
+                      <option value="">
+                        البرنامج الأساسي (
+                        {DISCIPLINE_LABELS[
+                          coaches.find((c) => c.id === coachId)!.discipline
+                        ]}
+                        )
+                      </option>
                       {coaches
                         .find((c) => c.id === coachId)
                         ?.tracks?.map((tr) => (
@@ -877,7 +883,13 @@ export default function TraineesPage() {
                       value={subCoachTrackId}
                       onChange={(e) => setSubCoachTrackId(e.target.value)}
                     >
-                      <option value="">الحساب العام للكابتن</option>
+                      <option value="">
+                        البرنامج الأساسي (
+                        {DISCIPLINE_LABELS[
+                          coaches.find((c) => c.id === subCoachId)!.discipline
+                        ]}
+                        )
+                      </option>
                       {coaches
                         .find((c) => c.id === subCoachId)
                         ?.tracks?.map((tr) => (
