@@ -2,6 +2,16 @@ export type PaymentMethod = 'CASH' | 'INSTAPAY' | 'VODAFONE_CASH';
 export type OwnershipType = 'ACADEMY_DIRECT' | 'COACH_AFFILIATED';
 export type SubscriptionStatus = 'ACTIVE' | 'FROZEN' | 'EXPIRED' | 'COMPLETED' | 'CANCELLED';
 export type BookingStatus = 'NEW' | 'CONTACTED' | 'SCHEDULED' | 'CONVERTED' | 'CANCELLED';
+export type LeadStatus = 'NEW' | 'FOLLOW_UP' | 'ACCEPTED' | 'REJECTED' | 'CONVERTED';
+export type LeadSource =
+  | 'PHONE_CALL'
+  | 'WHATSAPP'
+  | 'WALK_IN'
+  | 'INSTAGRAM'
+  | 'FACEBOOK'
+  | 'REFERRAL'
+  | 'WEBSITE'
+  | 'OTHER';
 export type Discipline =
   | 'KIDS'
   | 'MMA'
@@ -169,4 +179,57 @@ export interface BookingRequest {
   notes?: string;
   status: BookingStatus;
   createdAt: string;
+}
+
+export interface LeadNote {
+  id: string;
+  leadId: string;
+  content: string;
+  createdAt: string;
+  createdBy: {
+    id: string;
+    fullName: string;
+    fullNameAr?: string | null;
+  };
+}
+
+export interface Lead {
+  id: string;
+  fullName: string;
+  phone: string;
+  whatsappPhone?: string | null;
+  discipline?: Discipline | null;
+  source: LeadSource;
+  status: LeadStatus;
+  notes?: string | null;
+  followUpAt?: string | null;
+  lastContactedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: {
+    id: string;
+    fullName: string;
+    fullNameAr?: string | null;
+  };
+  assignedTo?: {
+    id: string;
+    fullName: string;
+    fullNameAr?: string | null;
+  } | null;
+  convertedTrainee?: {
+    id: string;
+    code: string;
+    fullName: string;
+  } | null;
+  leadNotes?: LeadNote[];
+}
+
+export interface LeadStats {
+  total: number;
+  newCount: number;
+  followUpCount: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  convertedCount: number;
+  dueCount: number;
 }

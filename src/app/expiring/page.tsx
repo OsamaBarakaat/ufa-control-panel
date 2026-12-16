@@ -10,7 +10,9 @@ import { formatDateAr } from '@/lib/formatters';
 
 interface ExpiringSub {
   id: string;
+  status?: string;
   remainingSessions: number;
+  remainingBalance?: number | string;
   expiresAt: string;
   trainee: {
     id: string;
@@ -39,7 +41,7 @@ function buildCustomWaUrl(phone: string, message: string) {
 }
 
 export default function ExpiringPage() {
-  const [mode, setMode] = useState<'expiring' | 'all'>('expiring');
+  const [mode, setMode] = useState<'expiring' | 'ended' | 'all'>('expiring');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [template, setTemplate] = useState(
@@ -52,6 +54,16 @@ export default function ExpiringPage() {
     queryFn: async () => {
       const { data } = await apiClient.get<ExpiringSub[]>(
         '/subscriptions/expiring-soon',
+      );
+      return data;
+    },
+  });
+
+  const { data: endedItems = [], isLoading: endedLoading } = useQuery({
+    queryKey: ['ended-subscriptions'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<ExpiringSub[]>(
+        '/subscriptions/ended',
       );
       return data;
     },
@@ -85,6 +97,27 @@ export default function ExpiringPage() {
             x.phone.includes(q),
         );
     }
+    if (mode === 'ended') {
+      return endedItems
+        .map((sub) => ({
+          id: sub.id,
+          name: sub.trainee.fullName,
+          phone: sub.trainee.whatsappPhone || sub.trainee.phone,
+          coachName: sub.coach?.nameAr,
+          badge1:
+            sub.status === 'COMPLETED' ? 'مكتمل (0 حصص)' : 'منتهي الصلاحية',
+          badge2:
+            Number(sub.remainingBalance ?? 0) > 0
+              ? `متبقي ${Number(sub.remainingBalance)} ج.م`
+              : `انتهى ${formatDateAr(sub.expiresAt)}`,
+        }))
+        .filter(
+          (x) =>
+            !q ||
+            x.name.toLowerCase().includes(q) ||
+            x.phone.includes(q),
+        );
+    }
     return allTrainees
       .map((t) => ({
         id: t.id,
@@ -100,7 +133,7 @@ export default function ExpiringPage() {
           x.name.toLowerCase().includes(q) ||
           x.phone.includes(q),
       );
-  }, [mode, expiringItems, allTrainees, search]);
+  }, [mode, expiringItems, endedItems, allTrainees, search]);
 
   const selectedRecipients = useMemo(
     () => normalizedList.filter((r) => selectedIds.includes(r.id)),
@@ -147,7 +180,12 @@ export default function ExpiringPage() {
     }
   };
 
-  const isLoading = mode === 'expiring' ? expiringLoading : allLoading;
+  const isLoading =
+    mode === 'expiring'
+      ? expiringLoading
+      : mode === 'ended'
+        ? endedLoading
+        : allLoading;
 
   return (
     <DashboardShell
@@ -162,7 +200,16 @@ export default function ExpiringPage() {
               clearSelection();
             }}
           >
-            قرب الانتهاء / المتأخرون ({expiringItems.length})
+            قرب الانتهاء ({expiringItems.length})
+          </Button>
+          <Button
+            variant={mode === 'ended' ? 'primary' : 'outline'}
+            onClick={() => {
+              setMode('ended');
+              clearSelection();
+            }}
+          >
+            اشتراكهم انتهى ({endedItems.length})
           </Button>
           <Button
             variant={mode === 'all' ? 'primary' : 'outline'}

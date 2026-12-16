@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PauseCircle, PlayCircle, Plus, Search, Wallet } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
@@ -28,17 +28,52 @@ import type {
   Trainee,
 } from '@/types/domain';
 
+type TraineeFilter = 'ALL' | 'ACTIVE' | 'EXPIRING' | 'ENDED' | 'BALANCE_DUE';
+
+function todayIsoDate(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function addDaysIsoDate(baseIso: string, days: number): string {
+  const d = baseIso ? new Date(`${baseIso}T12:00:00`) : new Date();
+  if (Number.isNaN(d.getTime())) return todayIsoDate();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function isExpiringSub(sub: { status: string; expiresAt: string; remainingSessions: number }) {
+  if (sub.status !== 'ACTIVE') return false;
+  const threeDaysFromNow = new Date();
+  threeDaysFromNow.setDate(threeDaysFromNow.getDate() + 3);
+  return new Date(sub.expiresAt) <= threeDaysFromNow || sub.remainingSessions <= 2;
+}
+
 export default function TraineesPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<TraineeFilter>('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [whatsappPhone, setWhatsappPhone] = useState('');
   const [discipline, setDiscipline] = useState<Discipline>('MMA');
   const [ownershipType, setOwnershipType] =
     useState<OwnershipType>('ACADEMY_DIRECT');
   const [coachId, setCoachId] = useState('');
+  const [traineeNotes, setTraineeNotes] = useState('');
+  const [includeSub, setIncludeSub] = useState(true);
+  const [addSubSessions, setAddSubSessions] = useState(8);
+  const [addSubStartDate, setAddSubStartDate] = useState('');
+  const [addSubExpiresAt, setAddSubExpiresAt] = useState('');
+  const [addSubPrice, setAddSubPrice] = useState(1000);
+  const [addSubPaid, setAddSubPaid] = useState(1000);
+  const [addSubMethod, setAddSubMethod] = useState<PaymentMethod>('CASH');
+  const [addSubNotes, setAddSubNotes] = useState('');
+  const [addError, setAddError] = useState('');
 
   // Subscription Modal (supports choosing coach per subscription!)
   const [subTarget, setSubTarget] = useState<Trainee | null>(null);
@@ -46,10 +81,22 @@ export default function TraineesPage() {
     useState<OwnershipType>('ACADEMY_DIRECT');
   const [subCoachId, setSubCoachId] = useState('');
   const [totalSessions, setTotalSessions] = useState(12);
-  const [durationDays, setDurationDays] = useState(30);
+  const [subStartDate, setSubStartDate] = useState('');
+  const [subExpiresAt, setSubExpiresAt] = useState('');
+
+  useEffect(() => {
+    const today = todayIsoDate();
+    const plus30 = addDaysIsoDate(today, 30);
+    setAddSubStartDate((prev) => prev || today);
+    setAddSubExpiresAt((prev) => prev || plus30);
+    setSubStartDate((prev) => prev || today);
+    setSubExpiresAt((prev) => prev || plus30);
+  }, []);
   const [packagePrice, setPackagePrice] = useState(1000);
   const [initialPaidAmount, setInitialPaidAmount] = useState(1000);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
+  const [subNotes, setSubNotes] = useState('');
+  const [subError, setSubError] = useState('');
 
   const [paySubId, setPaySubId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState(0);
@@ -77,21 +124,113 @@ export default function TraineesPage() {
     },
   });
 
+  const filterCounts = useMemo(() => {
+    let active = 0;
+    let expiring = 0;
+    let ended = 0;
+    let balanceDue = 0;
+
+    for (const t of trainees) {
+      const subs = t.subscriptions ?? [];
+      const hasActive = subs.some((s) => s.status === 'ACTIVE');
+      const hasExpiring = subs.some((s) => isExpiringSub(s));
+      const hasEndedOnly =
+        !hasActive &&
+        subs.some((s) => s.status === 'COMPLETED' || s.status === 'EXPIRED');
+      const hasBalance = subs.some((s) => Number(s.remainingBalance) > 0);
+
+      if (hasActive) active++;
+      if (hasExpiring) expiring++;
+      if (hasEndedOnly) ended++;
+      if (hasBalance) balanceDue++;
+    }
+
+    return {
+      ALL: trainees.length,
+      ACTIVE: active,
+      EXPIRING: expiring,
+      ENDED: ended,
+      BALANCE_DUE: balanceDue,
+    };
+  }, [trainees]);
+
+  const filteredTrainees = useMemo(() => {
+    if (statusFilter === 'ALL') return trainees;
+    return trainees.filter((t) => {
+      const subs = t.subscriptions ?? [];
+      if (statusFilter === 'ACTIVE') {
+        return subs.some((s) => s.status === 'ACTIVE');
+      }
+      if (statusFilter === 'EXPIRING') {
+        return subs.some((s) => isExpiringSub(s));
+      }
+      if (statusFilter === 'ENDED') {
+        return (
+          !subs.some((s) => s.status === 'ACTIVE') &&
+          subs.some((s) => s.status === 'COMPLETED' || s.status === 'EXPIRED')
+        );
+      }
+      if (statusFilter === 'BALANCE_DUE') {
+        return subs.some((s) => Number(s.remainingBalance) > 0);
+      }
+      return true;
+    });
+  }, [trainees, statusFilter]);
+
+  const invalidateAllRelated = () => {
+    qc.invalidateQueries({ queryKey: ['trainees'] });
+    qc.invalidateQueries({ queryKey: ['expiring-soon'] });
+    qc.invalidateQueries({ queryKey: ['ended-subscriptions'] });
+    qc.invalidateQueries({ queryKey: ['owner-dashboard'] });
+    qc.invalidateQueries({ queryKey: ['payments'] });
+    qc.invalidateQueries({ queryKey: ['coaches-list'] });
+  };
+
   const createTrainee = useMutation({
     mutationFn: async () => {
       await apiClient.post('/trainees', {
         fullName,
         phone,
+        whatsappPhone: whatsappPhone.trim() || undefined,
         discipline,
         ownershipType,
         coachId: ownershipType === 'COACH_AFFILIATED' ? coachId : undefined,
+        notes: traineeNotes.trim() || undefined,
+        subscription: includeSub
+          ? {
+              ownershipType,
+              coachId:
+                ownershipType === 'COACH_AFFILIATED' ? coachId : undefined,
+              totalSessions: Number(addSubSessions),
+              startDate: addSubStartDate
+                ? new Date(`${addSubStartDate}T00:00:00`).toISOString()
+                : undefined,
+              expiresAt: addSubExpiresAt
+                ? new Date(`${addSubExpiresAt}T23:59:59`).toISOString()
+                : undefined,
+              packagePrice: Number(addSubPrice),
+              initialPaidAmount: Number(addSubPaid),
+              paymentMethod: addSubMethod,
+              notes: addSubNotes.trim() || undefined,
+            }
+          : undefined,
       });
     },
     onSuccess: () => {
       setShowAddModal(false);
       setFullName('');
       setPhone('');
-      qc.invalidateQueries({ queryKey: ['trainees'] });
+      setWhatsappPhone('');
+      setTraineeNotes('');
+      setAddSubNotes('');
+      setAddError('');
+      invalidateAllRelated();
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string | string[] } } })
+          ?.response?.data?.message || 'حدث خطأ أثناء حفظ المتدرب';
+      setAddError(Array.isArray(msg) ? msg.join('، ') : msg);
     },
   });
 
@@ -103,15 +242,29 @@ export default function TraineesPage() {
         ownershipType: subOwnership,
         coachId: subOwnership === 'COACH_AFFILIATED' ? subCoachId : undefined,
         totalSessions: Number(totalSessions),
-        durationDays: Number(durationDays),
+        startDate: subStartDate
+          ? new Date(`${subStartDate}T00:00:00`).toISOString()
+          : undefined,
+        expiresAt: subExpiresAt
+          ? new Date(`${subExpiresAt}T23:59:59`).toISOString()
+          : undefined,
         packagePrice: Number(packagePrice),
         initialPaidAmount: Number(initialPaidAmount),
         paymentMethod,
+        notes: subNotes.trim() || undefined,
       });
     },
     onSuccess: () => {
       setSubTarget(null);
-      qc.invalidateQueries({ queryKey: ['trainees'] });
+      setSubNotes('');
+      setSubError('');
+      invalidateAllRelated();
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string | string[] } } })
+          ?.response?.data?.message || 'حدث خطأ أثناء إضافة الاشتراك';
+      setSubError(Array.isArray(msg) ? msg.join('، ') : msg);
     },
   });
 
@@ -126,7 +279,7 @@ export default function TraineesPage() {
     },
     onSuccess: () => {
       setPaySubId(null);
-      qc.invalidateQueries({ queryKey: ['trainees'] });
+      invalidateAllRelated();
     },
   });
 
@@ -173,15 +326,52 @@ export default function TraineesPage() {
           />
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { key: 'ALL', label: `الكل (${filterCounts.ALL})` },
+              { key: 'ACTIVE', label: `نشط (${filterCounts.ACTIVE})` },
+              {
+                key: 'EXPIRING',
+                label: `قارب على الانتهاء (${filterCounts.EXPIRING})`,
+              },
+              {
+                key: 'ENDED',
+                label: `اشتراكهم انتهى (${filterCounts.ENDED})`,
+              },
+              {
+                key: 'BALANCE_DUE',
+                label: `عليهم متبقي مالي (${filterCounts.BALANCE_DUE})`,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = statusFilter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStatusFilter(tab.key)}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-medium transition cursor-pointer border ${
+                  active
+                    ? 'bg-orange-500 text-zinc-950 border-orange-500 font-semibold'
+                    : 'bg-zinc-950/70 text-zinc-300 border-zinc-800 hover:bg-zinc-800'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
         {isLoading ? (
           <ListSkeleton count={5} />
-        ) : trainees.length === 0 ? (
+        ) : filteredTrainees.length === 0 ? (
           <p className="text-sm text-zinc-400 py-8 text-center">
             لا توجد نتائج مطابقة.
           </p>
         ) : (
           <div className="space-y-3">
-            {trainees.map((t) => {
+            {filteredTrainees.map((t) => {
               const subs = t.subscriptions ?? [];
               return (
                 <div
@@ -243,6 +433,9 @@ export default function TraineesPage() {
                             )}
                             <span className="text-zinc-300">
                               المتبقي: {sub.remainingSessions}/{sub.totalSessions} حصة
+                            </span>
+                            <span className="text-zinc-400">
+                              بداية: {formatDateAr(sub.startDate)}
                             </span>
                             <span className="text-zinc-400">
                               ينتهي: {formatDateAr(sub.expiresAt)}
@@ -307,64 +500,235 @@ export default function TraineesPage() {
         )}
       </Card>
 
-      {/* Add Trainee Modal */}
+      {/* Add Trainee Modal (with optional Initial Subscription + Payment) */}
       <Modal
         open={showAddModal}
         onClose={() => setShowAddModal(false)}
-        title="تسجيل متدرب جديد"
-        subtitle="يتم إنشاء كود رقمي تلقائياً للمتدرب فور الحفظ"
-        maxWidth="max-w-xl"
+        title="تسجيل متدرب جديد واشتراكه"
+        subtitle="يتم إنشاء كود رقمي تلقائياً وتسجيل الاشتراك والدفعة المبدئية في خطوة واحدة"
+        maxWidth="max-w-2xl"
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <Field label="الاسم الكامل">
-            <Input
-              placeholder="الاسم الثلاثي"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-            />
-          </Field>
-          <Field label="رقم الهاتف">
-            <Input
-              placeholder="010..."
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-            />
-          </Field>
-          <Field label="اللعبة الأساسية">
-            <Select
-              value={discipline}
-              onChange={(e) => setDiscipline(e.target.value as Discipline)}
-            >
-              {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="التبعية الافتراضية">
-            <Select
-              value={ownershipType}
-              onChange={(e) => setOwnershipType(e.target.value as OwnershipType)}
-            >
-              <option value="ACADEMY_DIRECT">تابع للأكاديمية (100%)</option>
-              <option value="COACH_AFFILIATED">تابع لمدرب</option>
-            </Select>
-          </Field>
-          {ownershipType === 'COACH_AFFILIATED' ? (
-            <Field label="اختر الكابتن" className="md:col-span-2">
+        <div className="space-y-4">
+          {addError ? (
+            <div className="rounded-xl border border-rose-800 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">
+              {addError}
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Field label="اسم المشترك *">
+              <Input
+                placeholder="الاسم الثلاثي"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+            </Field>
+            <Field label="رقم الهاتف *">
+              <Input
+                placeholder="010..."
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                dir="ltr"
+              />
+            </Field>
+            <Field label="رقم الواتساب (إن اختلف)">
+              <Input
+                placeholder="اختياري"
+                value={whatsappPhone}
+                onChange={(e) => setWhatsappPhone(e.target.value)}
+                dir="ltr"
+              />
+            </Field>
+            <Field label="اسم الكلاس / اللعبة *">
               <Select
-                value={coachId}
-                onChange={(e) => setCoachId(e.target.value)}
+                value={discipline}
+                onChange={(e) => setDiscipline(e.target.value as Discipline)}
               >
-                <option value="">اختر الكابتن...</option>
-                {coaches.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nameAr}
+                {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
                   </option>
                 ))}
               </Select>
             </Field>
+            <Field label="التبعية / الكابتن">
+              <Select
+                value={ownershipType}
+                onChange={(e) =>
+                  setOwnershipType(e.target.value as OwnershipType)
+                }
+              >
+                <option value="ACADEMY_DIRECT">تابع للأكاديمية (100%)</option>
+                <option value="COACH_AFFILIATED">تابع لكابتن</option>
+              </Select>
+            </Field>
+            {ownershipType === 'COACH_AFFILIATED' ? (
+              <Field label="اختر الكابتن *">
+                <Select
+                  value={coachId}
+                  onChange={(e) => setCoachId(e.target.value)}
+                >
+                  <option value="">اختر الكابتن...</option>
+                  {coaches.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nameAr}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : (
+              <Field label="ملاحظات المتدرب (اختياري)">
+                <Input
+                  placeholder="مثال: سن الطفل، مستوى..."
+                  value={traineeNotes}
+                  onChange={(e) => setTraineeNotes(e.target.value)}
+                />
+              </Field>
+            )}
+          </div>
+
+          <label className="flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3.5 py-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeSub}
+              onChange={(e) => setIncludeSub(e.target.checked)}
+              className="h-4 w-4 accent-orange-500 rounded"
+            />
+            <span className="text-sm font-medium text-zinc-100">
+              تسجيل الاشتراك والمدفوعات الآن (مطابق لسجل الاشتراكات)
+            </span>
+          </label>
+
+          {includeSub ? (
+            <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-zinc-400">
+                  بيانات الاشتراك والدفع
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const today = todayIsoDate();
+                      setAddSubSessions(1);
+                      setAddSubStartDate(today);
+                      setAddSubExpiresAt(today);
+                      setAddSubPrice(200);
+                      setAddSubPaid(200);
+                    }}
+                  >
+                    حصة واحدة (Drop-in)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const today = todayIsoDate();
+                      setAddSubSessions(8);
+                      setAddSubStartDate(today);
+                      setAddSubExpiresAt(addDaysIsoDate(today, 30));
+                      setAddSubPrice(1000);
+                      setAddSubPaid(1000);
+                    }}
+                  >
+                    8 حصص / شهر
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const today = todayIsoDate();
+                      setAddSubSessions(12);
+                      setAddSubStartDate(today);
+                      setAddSubExpiresAt(addDaysIsoDate(today, 30));
+                    }}
+                  >
+                    12 حصة / شهر
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <Field label="بداية الاشتراك">
+                  <Input
+                    type="date"
+                    value={addSubStartDate}
+                    onChange={(e) => setAddSubStartDate(e.target.value)}
+                    dir="ltr"
+                  />
+                </Field>
+                <Field label="نهاية الاشتراك">
+                  <Input
+                    type="date"
+                    value={addSubExpiresAt}
+                    onChange={(e) => setAddSubExpiresAt(e.target.value)}
+                    dir="ltr"
+                  />
+                </Field>
+                <Field label="عدد الحصص">
+                  <Input
+                    type="number"
+                    min={1}
+                    value={addSubSessions}
+                    onChange={(e) => setAddSubSessions(Number(e.target.value))}
+                  />
+                </Field>
+                <Field label="سعر الاشتراك (ج.م)">
+                  <Input
+                    type="number"
+                    min={0}
+                    value={addSubPrice}
+                    onChange={(e) => setAddSubPrice(Number(e.target.value))}
+                  />
+                </Field>
+                <Field label="المدفوع الآن (ج.م)">
+                  <Input
+                    type="number"
+                    min={0}
+                    value={addSubPaid}
+                    onChange={(e) => setAddSubPaid(Number(e.target.value))}
+                  />
+                </Field>
+                <Field label="طريقة الدفع">
+                  <Select
+                    value={addSubMethod}
+                    onChange={(e) =>
+                      setAddSubMethod(e.target.value as PaymentMethod)
+                    }
+                  >
+                    <option value="CASH">كاش</option>
+                    <option value="INSTAPAY">إنستا باي / تحويل</option>
+                    <option value="VODAFONE_CASH">فودافون كاش</option>
+                  </Select>
+                </Field>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <Field label="ملاحظات الدفع / الاشتراك" className="flex-1 min-w-[200px]">
+                  <Input
+                    placeholder="مثال: كاش / تحويل / خصم خاص..."
+                    value={addSubNotes}
+                    onChange={(e) => setAddSubNotes(e.target.value)}
+                  />
+                </Field>
+                <div className="pt-5">
+                  <Badge
+                    tone={
+                      Math.max(0, addSubPrice - addSubPaid) > 0
+                        ? 'warning'
+                        : 'success'
+                    }
+                  >
+                    المتبقي:{' '}
+                    {formatEgp(Math.max(0, addSubPrice - addSubPaid))}
+                  </Badge>
+                </div>
+              </div>
+            </div>
           ) : null}
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
@@ -373,7 +737,12 @@ export default function TraineesPage() {
           </Button>
           <Button
             onClick={() => createTrainee.mutate()}
-            disabled={createTrainee.isPending || !fullName || !phone}
+            disabled={
+              createTrainee.isPending ||
+              !fullName.trim() ||
+              !phone.trim() ||
+              (ownershipType === 'COACH_AFFILIATED' && !coachId)
+            }
           >
             {createTrainee.isPending ? 'جاري الحفظ...' : 'حفظ المتدرب'}
           </Button>
@@ -385,56 +754,75 @@ export default function TraineesPage() {
         open={Boolean(subTarget)}
         onClose={() => setSubTarget(null)}
         title={`إضافة اشتراك — ${subTarget?.fullName ?? ''}`}
-        subtitle="يمكنك اختيار مدرب مختلف لكل اشتراك لنفس المتدرب"
-        maxWidth="max-w-md"
+        subtitle="يمكنك اختيار مدرب مختلف وتاريخ بداية ونهاية محددين للاشتراك"
+        maxWidth="max-w-lg"
       >
         <div className="space-y-3">
-          <Field label="تبعية هذا الاشتراك">
-            <Select
-              value={subOwnership}
-              onChange={(e) =>
-                setSubOwnership(e.target.value as OwnershipType)
-              }
-            >
-              <option value="ACADEMY_DIRECT">تابع للأكاديمية (100%)</option>
-              <option value="COACH_AFFILIATED">تابع لمدرب</option>
-            </Select>
-          </Field>
-
-          {subOwnership === 'COACH_AFFILIATED' ? (
-            <Field label="الكابتن المسؤول عن هذا الاشتراك">
-              <Select
-                value={subCoachId}
-                onChange={(e) => setSubCoachId(e.target.value)}
-              >
-                <option value="">اختر الكابتن...</option>
-                {coaches.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nameAr}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+          {subError ? (
+            <div className="rounded-xl border border-rose-800 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">
+              {subError}
+            </div>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Field label="تبعية هذا الاشتراك">
+              <Select
+                value={subOwnership}
+                onChange={(e) =>
+                  setSubOwnership(e.target.value as OwnershipType)
+                }
+              >
+                <option value="ACADEMY_DIRECT">تابع للأكاديمية (100%)</option>
+                <option value="COACH_AFFILIATED">تابع لمدرب</option>
+              </Select>
+            </Field>
+
+            {subOwnership === 'COACH_AFFILIATED' ? (
+              <Field label="الكابتن المسؤول عن هذا الاشتراك">
+                <Select
+                  value={subCoachId}
+                  onChange={(e) => setSubCoachId(e.target.value)}
+                >
+                  <option value="">اختر الكابتن...</option>
+                  {coaches.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nameAr}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <Field label="بداية الاشتراك">
+              <Input
+                type="date"
+                value={subStartDate}
+                onChange={(e) => setSubStartDate(e.target.value)}
+                dir="ltr"
+              />
+            </Field>
+            <Field label="نهاية الاشتراك">
+              <Input
+                type="date"
+                value={subExpiresAt}
+                onChange={(e) => setSubExpiresAt(e.target.value)}
+                dir="ltr"
+              />
+            </Field>
             <Field label="عدد الحصص">
               <Input
                 type="number"
+                min={1}
                 value={totalSessions}
                 onChange={(e) => setTotalSessions(Number(e.target.value))}
-              />
-            </Field>
-            <Field label="المدة (أيام)">
-              <Input
-                type="number"
-                value={durationDays}
-                onChange={(e) => setDurationDays(Number(e.target.value))}
               />
             </Field>
             <Field label="سعر الباقة (ج.م)">
               <Input
                 type="number"
+                min={0}
                 value={packagePrice}
                 onChange={(e) => setPackagePrice(Number(e.target.value))}
               />
@@ -442,23 +830,46 @@ export default function TraineesPage() {
             <Field label="المدفوع الآن (ج.م)">
               <Input
                 type="number"
+                min={0}
                 value={initialPaidAmount}
                 onChange={(e) => setInitialPaidAmount(Number(e.target.value))}
               />
             </Field>
+            <Field label="طريقة الدفع">
+              <Select
+                value={paymentMethod}
+                onChange={(e) =>
+                  setPaymentMethod(e.target.value as PaymentMethod)
+                }
+              >
+                <option value="CASH">كاش</option>
+                <option value="INSTAPAY">إنستا باي / تحويل</option>
+                <option value="VODAFONE_CASH">فودافون كاش</option>
+              </Select>
+            </Field>
           </div>
-          <Field label="طريقة الدفع">
-            <Select
-              value={paymentMethod}
-              onChange={(e) =>
-                setPaymentMethod(e.target.value as PaymentMethod)
-              }
-            >
-              <option value="CASH">كاش</option>
-              <option value="INSTAPAY">إنستا باي</option>
-              <option value="VODAFONE_CASH">فودافون كاش</option>
-            </Select>
-          </Field>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Field label="ملاحظات (اختياري)" className="flex-1 min-w-[200px]">
+              <Input
+                placeholder="مثال: كاش / تحويل..."
+                value={subNotes}
+                onChange={(e) => setSubNotes(e.target.value)}
+              />
+            </Field>
+            <div className="pt-5">
+              <Badge
+                tone={
+                  Math.max(0, packagePrice - initialPaidAmount) > 0
+                    ? 'warning'
+                    : 'success'
+                }
+              >
+                المتبقي:{' '}
+                {formatEgp(Math.max(0, packagePrice - initialPaidAmount))}
+              </Badge>
+            </div>
+          </div>
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
           <Button variant="ghost" onClick={() => setSubTarget(null)}>
@@ -468,7 +879,7 @@ export default function TraineesPage() {
             onClick={() => createSub.mutate()}
             disabled={createSub.isPending}
           >
-            تأكيد الاشتراك
+            {createSub.isPending ? 'جاري الحفظ...' : 'تأكيد الاشتراك'}
           </Button>
         </div>
       </Modal>

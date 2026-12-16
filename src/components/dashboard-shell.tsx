@@ -15,6 +15,7 @@ import {
   Menu,
   QrCode,
   ShieldCheck,
+  UserPlus,
   Users,
   Wallet,
   X,
@@ -84,6 +85,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'حجوزات الموقع',
     icon: <CalendarCheck className="h-4 w-4" />,
     permission: 'bookings:read',
+  },
+  {
+    href: '/leads',
+    label: 'العملاء الجدد (Leads)',
+    icon: <UserPlus className="h-4 w-4" />,
+    permission: 'leads:read',
   },
   {
     href: '/website-cms',
