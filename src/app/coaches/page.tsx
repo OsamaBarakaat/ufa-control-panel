@@ -23,7 +23,6 @@ import {
   ImageUploadField,
   MultiImageUploadField,
   resolveMediaPreviewUrl,
-  VideoUploadField,
 } from '@/components/image-upload';
 import {
   Badge,
@@ -198,7 +197,6 @@ export default function CoachesPage() {
           modalCoach.websiteTitleEn ||
           `${DISCIPLINE_LABELS[modalCoach.discipline ?? 'MMA']} Coach`,
         imageUrl: modalCoach.imageUrl,
-        videoUrl: modalCoach.videoUrl,
         galleryJson: modalCoach.galleryJson,
         phone: modalCoach.phone,
       };
@@ -1122,13 +1120,6 @@ export default function CoachesPage() {
                 </div>
               </div>
 
-              <div className="md:col-span-2">
-                <VideoUploadField
-                  label="فيديو التدريب (لصفحة الكابتن على الموقع)"
-                  value={modalCoach.videoUrl}
-                  onChange={(url) => setModalCoach({ ...modalCoach, videoUrl: url })}
-                />
-              </div>
               <div className="md:col-span-2">
                 <MultiImageUploadField
                   label="صور الكابتن الإضافية"
