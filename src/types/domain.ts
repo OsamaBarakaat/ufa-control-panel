@@ -128,6 +128,18 @@ export interface Package {
   isActive: boolean;
 }
 
+export interface SubscriptionCoachAllocation {
+  id: string;
+  subscriptionId: string;
+  coachId: string;
+  coach: { id: string; nameEn: string; nameAr: string };
+  coachTrackId?: string | null;
+  coachTrack?: { id: string; nameAr: string; nameEn?: string | null } | null;
+  allocatedSessions: number;
+  remainingSessions: number;
+  commissionPercent: number | string;
+}
+
 export interface Subscription {
   id: string;
   traineeId: string;
@@ -136,6 +148,7 @@ export interface Subscription {
   coach?: { id: string; nameEn: string; nameAr: string } | null;
   coachTrackId?: string | null;
   coachTrack?: { id: string; nameAr: string; nameEn?: string | null } | null;
+  allocations?: SubscriptionCoachAllocation[];
   commissionPercent: number | string;
   totalSessions: number;
   remainingSessions: number;
@@ -155,8 +168,8 @@ export interface Trainee {
   id: string;
   code: string;
   fullName: string;
-  phone: string;
-  whatsappPhone?: string;
+  phone?: string | null;
+  whatsappPhone?: string | null;
   discipline: Discipline;
   ownershipType: OwnershipType;
   coachId?: string | null;

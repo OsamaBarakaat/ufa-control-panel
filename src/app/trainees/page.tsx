@@ -2,7 +2,20 @@
 
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit3, HeartPulse, PauseCircle, PlayCircle, Plus, Search, Wallet } from 'lucide-react';
+import { useFormik } from 'formik';
+import * as Yup from 'yup';
+import {
+  AlertTriangle,
+  Edit3,
+  HeartPulse,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  Search,
+  Split,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
 import { DatePicker } from '@/components/date-picker';
 import {
@@ -56,23 +69,240 @@ function isExpiringSub(sub: { status: string; expiresAt: string; remainingSessio
   return new Date(sub.expiresAt) <= threeDaysFromNow || sub.remainingSessions <= 2;
 }
 
+interface SplitAllocationDraft {
+  coachId: string;
+  coachTrackId: string;
+  sessions: number;
+}
+
+const addTraineeValidationSchema = Yup.object({
+  fullName: Yup.string().trim().required('يرجى إدخال اسم المشترك'),
+  phone: Yup.string().trim().optional(),
+  whatsappPhone: Yup.string().trim().optional(),
+  discipline: Yup.string().optional(),
+  ownershipType: Yup.string().oneOf(['ACADEMY_DIRECT', 'COACH_AFFILIATED']),
+  coachId: Yup.string().when(['ownershipType', 'includeSub', 'isSplit'], {
+    is: (ownershipType: string, includeSub: boolean, isSplit: boolean) =>
+      ownershipType === 'COACH_AFFILIATED' && !(includeSub && isSplit),
+    then: (s) => s.required('يرجى اختيار الكابتن عند اختيار التبعية لكابتن'),
+    otherwise: (s) => s.optional(),
+  }),
+  includeSub: Yup.boolean(),
+  totalSessions: Yup.number().when('includeSub', {
+    is: true,
+    then: (s) =>
+      s
+        .typeError('يرجى إدخال عدد الحصص')
+        .min(1, 'عدد الحصص لا يقل عن 1')
+        .required('يرجى إدخال عدد الحصص'),
+    otherwise: (s) => s.optional(),
+  }),
+  packagePrice: Yup.number().when('includeSub', {
+    is: true,
+    then: (s) =>
+      s
+        .typeError('يرجى إدخال سعر السيشنز')
+        .min(0, 'السعر لا يمكن أن يكون سالباً')
+        .required('يرجى إدخال سعر السيشنز'),
+    otherwise: (s) => s.optional(),
+  }),
+  startDate: Yup.string().when('includeSub', {
+    is: true,
+    then: (s) => s.required('يرجى تحديد تاريخ بداية الاشتراك'),
+    otherwise: (s) => s.optional(),
+  }),
+  expiresAt: Yup.string().when('includeSub', {
+    is: true,
+    then: (s) =>
+      s
+        .required('يرجى تحديد تاريخ نهاية الاشتراك')
+        .test(
+          'after-start',
+          'تاريخ نهاية الاشتراك يجب أن يكون بعد أو يساوي تاريخ البداية',
+          function (val) {
+            const { startDate } = this.parent;
+            if (!val || !startDate) return true;
+            return val >= startDate;
+          },
+        ),
+    otherwise: (s) => s.optional(),
+  }),
+  isSplit: Yup.boolean(),
+  allocations: Yup.array().when(['includeSub', 'isSplit'], {
+    is: (includeSub: boolean, isSplit: boolean) => includeSub && isSplit,
+    then: (s) =>
+      s
+        .min(1, 'يرجى إضافة مدرب واحد على الأقل')
+        .test(
+          'coaches-valid',
+          'يرجى اختيار الكابتن وتحديد عدد الحصص لكل صف',
+          (arr) =>
+            Boolean(
+              arr &&
+                arr.every((a) => a.coachId && Number(a.sessions) >= 1),
+            ),
+        )
+        .test('sum-matches', function (arr) {
+          const total = Number(this.parent.totalSessions || 0);
+          const sum = (arr ?? []).reduce(
+            (acc, a) => acc + Number(a.sessions || 0),
+            0,
+          );
+          if (sum !== total) {
+            return this.createError({
+              message: `مجموع حصص المدربين (${sum}) يجب أن يساوي إجمالي عدد الحصص (${total})`,
+            });
+          }
+          return true;
+        }),
+    otherwise: (s) => s.optional(),
+  }),
+});
+
+function SplitSessionsBuilder({
+  coaches,
+  totalSessions,
+  allocations,
+  onChange,
+  errorText,
+}: {
+  coaches: Coach[];
+  totalSessions: number;
+  allocations: SplitAllocationDraft[];
+  onChange: (next: SplitAllocationDraft[]) => void;
+  errorText?: string;
+}) {
+  const sum = allocations.reduce((acc, a) => acc + Number(a.sessions || 0), 0);
+  const matches = sum === Number(totalSessions || 0);
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-orange-500/30 bg-orange-950/10 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-orange-300 flex items-center gap-1.5">
+          <Split className="h-3.5 w-3.5" />
+          <span>توزيع الحصص على المدربين</span>
+        </span>
+        <div className="flex items-center gap-2">
+          <Badge tone={matches ? 'success' : 'danger'}>
+            المجموع: {sum} / {totalSessions} حصة
+          </Badge>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              onChange([
+                ...allocations,
+                { coachId: '', coachTrackId: '', sessions: 1 },
+              ])
+            }
+          >
+            <Plus className="h-3 w-3" />
+            <span>إضافة مدرب</span>
+          </Button>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        {allocations.map((row, idx) => {
+          const coachObj = coaches.find((c) => c.id === row.coachId);
+          return (
+            <div
+              key={idx}
+              className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-lg border border-zinc-800 bg-zinc-950 p-2"
+            >
+              <div className="sm:col-span-5">
+                <Select
+                  value={row.coachId}
+                  onChange={(e) => {
+                    const next = [...allocations];
+                    next[idx] = {
+                      ...row,
+                      coachId: e.target.value,
+                      coachTrackId: '',
+                    };
+                    onChange(next);
+                  }}
+                >
+                  <option value="">اختر الكابتن...</option>
+                  {coaches.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nameAr}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="sm:col-span-4">
+                {coachObj && (coachObj.tracks?.length ?? 0) > 0 ? (
+                  <Select
+                    value={row.coachTrackId}
+                    onChange={(e) => {
+                      const next = [...allocations];
+                      next[idx] = { ...row, coachTrackId: e.target.value };
+                      onChange(next);
+                    }}
+                  >
+                    <option value="">
+                      الأساسي ({DISCIPLINE_LABELS[coachObj.discipline]})
+                    </option>
+                    {coachObj.tracks?.map((tr) => (
+                      <option key={tr.id} value={tr.id}>
+                        {tr.nameAr}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <span className="text-[11px] text-zinc-500 px-2">
+                    البرنامج الأساسي
+                  </span>
+                )}
+              </div>
+              <div className="sm:col-span-2">
+                <Input
+                  type="number"
+                  min={1}
+                  placeholder="الحصص"
+                  value={row.sessions}
+                  onChange={(e) => {
+                    const next = [...allocations];
+                    next[idx] = { ...row, sessions: Number(e.target.value) };
+                    onChange(next);
+                  }}
+                />
+              </div>
+              <div className="sm:col-span-1 flex justify-end">
+                {allocations.length > 1 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-rose-400 hover:bg-rose-950/50"
+                    onClick={() =>
+                      onChange(allocations.filter((_, i) => i !== idx))
+                    }
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {errorText ? (
+        <p className="text-xs text-rose-400 font-medium">{errorText}</p>
+      ) : null}
+    </div>
+  );
+}
+
 export default function TraineesPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TraineeFilter>('ALL');
   const [page, setPage] = useState(1);
   const [showAddModal, setShowAddModal] = useState(false);
-
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [whatsappPhone, setWhatsappPhone] = useState('');
-  const [discipline, setDiscipline] = useState<Discipline>('MMA');
-  const [ownershipType, setOwnershipType] =
-    useState<OwnershipType>('ACADEMY_DIRECT');
-  const [coachId, setCoachId] = useState('');
-  const [coachTrackId, setCoachTrackId] = useState('');
-  const [traineeNotes, setTraineeNotes] = useState('');
-  const [traineeHealthNotes, setTraineeHealthNotes] = useState('');
 
   // Edit Trainee / Health Notes Modal
   const [editTarget, setEditTarget] = useState<Trainee | null>(null);
@@ -83,39 +313,73 @@ export default function TraineesPage() {
   const [editHealthNotes, setEditHealthNotes] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editError, setEditError] = useState('');
-  const [includeSub, setIncludeSub] = useState(true);
-  const [addSubSessions, setAddSubSessions] = useState(8);
-  const [addSubStartDate, setAddSubStartDate] = useState('');
-  const [addSubExpiresAt, setAddSubExpiresAt] = useState('');
-  const [addSubPrice, setAddSubPrice] = useState(1000);
-  const [addSubPaid, setAddSubPaid] = useState(1000);
-  const [addSubMethod, setAddSubMethod] = useState<PaymentMethod>('CASH');
-  const [addSubNotes, setAddSubNotes] = useState('');
   const [addError, setAddError] = useState('');
 
-  // Subscription Modal (supports choosing coach per subscription!)
+  // Subscription Modal (supports choosing coach per subscription OR splitting sessions!)
   const [subTarget, setSubTarget] = useState<Trainee | null>(null);
   const [subOwnership, setSubOwnership] =
     useState<OwnershipType>('ACADEMY_DIRECT');
   const [subCoachId, setSubCoachId] = useState('');
   const [subCoachTrackId, setSubCoachTrackId] = useState('');
+  const [subIsSplit, setSubIsSplit] = useState(false);
+  const [subAllocations, setSubAllocations] = useState<SplitAllocationDraft[]>([
+    { coachId: '', coachTrackId: '', sessions: 6 },
+    { coachId: '', coachTrackId: '', sessions: 6 },
+  ]);
   const [totalSessions, setTotalSessions] = useState(12);
   const [subStartDate, setSubStartDate] = useState('');
   const [subExpiresAt, setSubExpiresAt] = useState('');
-
-  useEffect(() => {
-    const today = todayIsoDate();
-    const plus30 = addDaysIsoDate(today, 30);
-    setAddSubStartDate((prev) => prev || today);
-    setAddSubExpiresAt((prev) => prev || plus30);
-    setSubStartDate((prev) => prev || today);
-    setSubExpiresAt((prev) => prev || plus30);
-  }, []);
   const [packagePrice, setPackagePrice] = useState(1000);
   const [initialPaidAmount, setInitialPaidAmount] = useState(1000);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
   const [subNotes, setSubNotes] = useState('');
   const [subError, setSubError] = useState('');
+
+  const addFormik = useFormik({
+    initialValues: {
+      fullName: '',
+      phone: '',
+      whatsappPhone: '',
+      discipline: 'MMA' as Discipline,
+      ownershipType: 'ACADEMY_DIRECT' as OwnershipType,
+      coachId: '',
+      coachTrackId: '',
+      traineeNotes: '',
+      healthNotes: '',
+      includeSub: true,
+      isSplit: false,
+      allocations: [
+        { coachId: '', coachTrackId: '', sessions: 4 },
+        { coachId: '', coachTrackId: '', sessions: 4 },
+      ] as SplitAllocationDraft[],
+      totalSessions: 8,
+      startDate: '',
+      expiresAt: '',
+      packagePrice: 1000,
+      initialPaidAmount: 1000,
+      paymentMethod: 'CASH' as PaymentMethod,
+      subNotes: '',
+    },
+    validationSchema: addTraineeValidationSchema,
+    onSubmit: async (values) => {
+      setAddError('');
+      await createTrainee.mutateAsync(values);
+    },
+  });
+
+  useEffect(() => {
+    const today = todayIsoDate();
+    const plus30 = addDaysIsoDate(today, 30);
+    if (!addFormik.values.startDate) {
+      addFormik.setFieldValue('startDate', today, false);
+    }
+    if (!addFormik.values.expiresAt) {
+      addFormik.setFieldValue('expiresAt', plus30, false);
+    }
+    setSubStartDate((prev) => prev || today);
+    setSubExpiresAt((prev) => prev || plus30);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [paySubId, setPaySubId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState(0);
@@ -173,49 +437,64 @@ export default function TraineesPage() {
   };
 
   const createTrainee = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (values: typeof addFormik.values) => {
       await apiClient.post('/trainees', {
-        fullName,
-        phone,
-        whatsappPhone: whatsappPhone.trim() || undefined,
-        discipline,
-        ownershipType,
-        coachId: ownershipType === 'COACH_AFFILIATED' ? coachId : undefined,
-        notes: traineeNotes.trim() || undefined,
-        healthNotes: traineeHealthNotes.trim() || undefined,
-        subscription: includeSub
+        fullName: values.fullName.trim(),
+        phone: values.phone.trim() || undefined,
+        whatsappPhone: values.whatsappPhone.trim() || undefined,
+        discipline: values.discipline || undefined,
+        ownershipType: values.ownershipType,
+        coachId:
+          values.ownershipType === 'COACH_AFFILIATED' && values.coachId
+            ? values.coachId
+            : undefined,
+        notes: values.traineeNotes.trim() || undefined,
+        healthNotes: values.healthNotes.trim() || undefined,
+        subscription: values.includeSub
           ? {
-              ownershipType,
+              ownershipType: values.ownershipType,
               coachId:
-                ownershipType === 'COACH_AFFILIATED' ? coachId : undefined,
-              coachTrackId:
-                ownershipType === 'COACH_AFFILIATED' && coachTrackId
-                  ? coachTrackId
+                !values.isSplit && values.ownershipType === 'COACH_AFFILIATED'
+                  ? values.coachId
                   : undefined,
-              totalSessions: Number(addSubSessions),
-              startDate: addSubStartDate
-                ? new Date(`${addSubStartDate}T00:00:00`).toISOString()
+              coachTrackId:
+                !values.isSplit &&
+                values.ownershipType === 'COACH_AFFILIATED' &&
+                values.coachTrackId
+                  ? values.coachTrackId
+                  : undefined,
+              allocations: values.isSplit
+                ? values.allocations.map((a) => ({
+                    coachId: a.coachId,
+                    coachTrackId: a.coachTrackId || undefined,
+                    sessions: Number(a.sessions),
+                  }))
                 : undefined,
-              expiresAt: addSubExpiresAt
-                ? new Date(`${addSubExpiresAt}T23:59:59`).toISOString()
+              totalSessions: Number(values.totalSessions),
+              startDate: values.startDate
+                ? new Date(`${values.startDate}T00:00:00`).toISOString()
                 : undefined,
-              packagePrice: Number(addSubPrice),
-              initialPaidAmount: Number(addSubPaid),
-              paymentMethod: addSubMethod,
-              notes: addSubNotes.trim() || undefined,
+              expiresAt: values.expiresAt
+                ? new Date(`${values.expiresAt}T23:59:59`).toISOString()
+                : undefined,
+              packagePrice: Number(values.packagePrice),
+              initialPaidAmount: Number(values.initialPaidAmount || 0),
+              paymentMethod: values.paymentMethod,
+              notes: values.subNotes.trim() || undefined,
             }
           : undefined,
       });
     },
     onSuccess: () => {
+      const today = todayIsoDate();
       setShowAddModal(false);
-      setFullName('');
-      setPhone('');
-      setWhatsappPhone('');
-      setTraineeNotes('');
-      setTraineeHealthNotes('');
-      setCoachTrackId('');
-      setAddSubNotes('');
+      addFormik.resetForm({
+        values: {
+          ...addFormik.initialValues,
+          startDate: today,
+          expiresAt: addDaysIsoDate(today, 30),
+        },
+      });
       setAddError('');
       invalidateAllRelated();
     },
@@ -232,7 +511,7 @@ export default function TraineesPage() {
       if (!editTarget) return;
       await apiClient.patch(`/trainees/${editTarget.id}`, {
         fullName: editFullName.trim(),
-        phone: editPhone.trim(),
+        phone: editPhone.trim() || undefined,
         whatsappPhone: editWhatsapp.trim() || null,
         discipline: editDiscipline,
         healthNotes: editHealthNotes.trim() || null,
@@ -255,14 +534,40 @@ export default function TraineesPage() {
   const createSub = useMutation({
     mutationFn: async () => {
       if (!subTarget) return;
+      if (subIsSplit) {
+        const sum = subAllocations.reduce(
+          (acc, a) => acc + Number(a.sessions || 0),
+          0,
+        );
+        if (subAllocations.some((a) => !a.coachId || Number(a.sessions) < 1)) {
+          throw new Error('يرجى اختيار الكابتن وتحديد عدد الحصص لكل صف في التقسيم');
+        }
+        if (sum !== Number(totalSessions)) {
+          throw new Error(
+            `مجموع حصص المدربين (${sum}) يجب أن يساوي إجمالي الحصص (${totalSessions})`,
+          );
+        }
+      }
       await apiClient.post('/subscriptions', {
         traineeId: subTarget.id,
-        ownershipType: subOwnership,
-        coachId: subOwnership === 'COACH_AFFILIATED' ? subCoachId : undefined,
+        ownershipType: subIsSplit ? 'COACH_AFFILIATED' : subOwnership,
+        coachId:
+          !subIsSplit && subOwnership === 'COACH_AFFILIATED'
+            ? subCoachId
+            : undefined,
         coachTrackId:
-          subOwnership === 'COACH_AFFILIATED' && subCoachTrackId
+          !subIsSplit &&
+          subOwnership === 'COACH_AFFILIATED' &&
+          subCoachTrackId
             ? subCoachTrackId
             : undefined,
+        allocations: subIsSplit
+          ? subAllocations.map((a) => ({
+              coachId: a.coachId,
+              coachTrackId: a.coachTrackId || undefined,
+              sessions: Number(a.sessions),
+            }))
+          : undefined,
         totalSessions: Number(totalSessions),
         startDate: subStartDate
           ? new Date(`${subStartDate}T00:00:00`).toISOString()
@@ -279,6 +584,7 @@ export default function TraineesPage() {
     onSuccess: () => {
       setSubTarget(null);
       setSubCoachTrackId('');
+      setSubIsSplit(false);
       setSubNotes('');
       setSubError('');
       invalidateAllRelated();
@@ -286,7 +592,9 @@ export default function TraineesPage() {
     onError: (err: unknown) => {
       const msg =
         (err as { response?: { data?: { message?: string | string[] } } })
-          ?.response?.data?.message || 'حدث خطأ أثناء إضافة الاشتراك';
+          ?.response?.data?.message ||
+        (err instanceof Error ? err.message : '') ||
+        'حدث خطأ أثناء إضافة الاشتراك';
       setSubError(Array.isArray(msg) ? msg.join('، ') : msg);
     },
   });
@@ -450,7 +758,7 @@ export default function TraineesPage() {
                         onClick={() => {
                           setEditTarget(t);
                           setEditFullName(t.fullName);
-                          setEditPhone(t.phone);
+                          setEditPhone(t.phone ?? '');
                           setEditWhatsapp(t.whatsappPhone ?? '');
                           setEditDiscipline(t.discipline);
                           setEditHealthNotes(t.healthNotes ?? '');
@@ -495,7 +803,14 @@ export default function TraineesPage() {
                             >
                               {SUBSCRIPTION_STATUS_LABELS[sub.status] ?? sub.status}
                             </Badge>
-                            {sub.coach ? (
+                            {sub.allocations && sub.allocations.length > 0 ? (
+                              sub.allocations.map((al) => (
+                                <Badge key={al.id} tone="info">
+                                  {al.coach.nameAr}: {al.remainingSessions}/
+                                  {al.allocatedSessions}
+                                </Badge>
+                              ))
+                            ) : sub.coach ? (
                               <Badge tone="info">
                                 كابتن: {sub.coach.nameAr}
                               </Badge>
@@ -582,49 +897,81 @@ export default function TraineesPage() {
         )}
       </Card>
 
-      {/* Add Trainee Modal (with optional Initial Subscription + Payment) */}
+      {/* Add Trainee Modal (Formik + Yup + Split Sessions + Optional Fields) */}
       <Modal
         open={showAddModal}
         onClose={() => setShowAddModal(false)}
         title="تسجيل متدرب جديد واشتراكه"
-        subtitle="يتم إنشاء كود رقمي تلقائياً وتسجيل الاشتراك والدفعة المبدئية في خطوة واحدة"
+        subtitle="الحقول الإلزامية فقط: الاسم، سعر السيشنز، تاريخ البداية وتاريخ النهاية — باقي الحقول اختيارية"
         maxWidth="max-w-2xl"
       >
-        <div className="space-y-4">
+        <form onSubmit={addFormik.handleSubmit} className="space-y-4">
           {addError ? (
-            <div className="rounded-xl border border-rose-800 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">
-              {addError}
+            <div className="flex items-start gap-2 rounded-xl border border-rose-800 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">
+              <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{addError}</span>
+            </div>
+          ) : null}
+
+          {addFormik.submitCount > 0 && Object.keys(addFormik.errors).length > 0 ? (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-800 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">
+              <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-semibold">يرجى تصحيح الحقول التالية قبل الحفظ:</p>
+                <ul className="list-disc list-inside space-y-0.5">
+                  {Object.values(addFormik.errors)
+                    .filter((e): e is string => typeof e === 'string')
+                    .map((errMsg, i) => (
+                      <li key={i}>{errMsg}</li>
+                    ))}
+                </ul>
+              </div>
             </div>
           ) : null}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <Field label="اسم المشترك *">
               <Input
+                name="fullName"
                 placeholder="الاسم الثلاثي"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                value={addFormik.values.fullName}
+                onChange={addFormik.handleChange}
+                onBlur={addFormik.handleBlur}
+                className={
+                  addFormik.touched.fullName && addFormik.errors.fullName
+                    ? 'border-rose-500 focus:border-rose-500'
+                    : ''
+                }
               />
+              {addFormik.touched.fullName && addFormik.errors.fullName ? (
+                <p className="text-[11px] text-rose-400 mt-1">
+                  {addFormik.errors.fullName}
+                </p>
+              ) : null}
             </Field>
-            <Field label="رقم الهاتف *">
+            <Field label="رقم الهاتف (اختياري)">
               <Input
-                placeholder="010..."
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                name="phone"
+                placeholder="010... (اختياري)"
+                value={addFormik.values.phone}
+                onChange={addFormik.handleChange}
                 dir="ltr"
               />
             </Field>
-            <Field label="رقم الواتساب (إن اختلف)">
+            <Field label="رقم الواتساب (اختياري)">
               <Input
+                name="whatsappPhone"
                 placeholder="اختياري"
-                value={whatsappPhone}
-                onChange={(e) => setWhatsappPhone(e.target.value)}
+                value={addFormik.values.whatsappPhone}
+                onChange={addFormik.handleChange}
                 dir="ltr"
               />
             </Field>
-            <Field label="اسم الكلاس / اللعبة *">
+            <Field label="اسم الكلاس / اللعبة (اختياري)">
               <Select
-                value={discipline}
-                onChange={(e) => setDiscipline(e.target.value as Discipline)}
+                name="discipline"
+                value={addFormik.values.discipline}
+                onChange={addFormik.handleChange}
               >
                 {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
                   <option key={k} value={k}>
@@ -633,73 +980,102 @@ export default function TraineesPage() {
                 ))}
               </Select>
             </Field>
-            <Field label="التبعية / الكابتن">
-              <Select
-                value={ownershipType}
-                onChange={(e) =>
-                  setOwnershipType(e.target.value as OwnershipType)
-                }
-              >
-                <option value="ACADEMY_DIRECT">تابع للأكاديمية (100%)</option>
-                <option value="COACH_AFFILIATED">تابع لكابتن</option>
-              </Select>
-            </Field>
-            {ownershipType === 'COACH_AFFILIATED' ? (
+            {!(addFormik.values.includeSub && addFormik.values.isSplit) ? (
               <>
-                <Field label="اختر الكابتن *">
+                <Field label="التبعية / الكابتن (اختياري)">
                   <Select
-                    value={coachId}
+                    name="ownershipType"
+                    value={addFormik.values.ownershipType}
                     onChange={(e) => {
-                      setCoachId(e.target.value);
-                      setCoachTrackId('');
+                      addFormik.setFieldValue('ownershipType', e.target.value);
+                      if (e.target.value === 'ACADEMY_DIRECT') {
+                        addFormik.setFieldValue('coachId', '');
+                        addFormik.setFieldValue('coachTrackId', '');
+                      }
                     }}
                   >
-                    <option value="">اختر الكابتن...</option>
-                    {coaches.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.nameAr}
-                      </option>
-                    ))}
+                    <option value="ACADEMY_DIRECT">تابع للأكاديمية (100%)</option>
+                    <option value="COACH_AFFILIATED">تابع لكابتن</option>
                   </Select>
                 </Field>
-                {(coaches.find((c) => c.id === coachId)?.tracks?.length ?? 0) > 0 ? (
-                  <Field label="برنامج / حساب الكابتن (اختياري)">
-                    <Select
-                      value={coachTrackId}
-                      onChange={(e) => setCoachTrackId(e.target.value)}
-                    >
-                      <option value="">
-                        البرنامج الأساسي (
-                        {DISCIPLINE_LABELS[
-                          coaches.find((c) => c.id === coachId)!.discipline
-                        ]}
-                        )
-                      </option>
-                      {coaches
-                        .find((c) => c.id === coachId)
-                        ?.tracks?.map((tr) => (
-                          <option key={tr.id} value={tr.id}>
-                            {tr.nameAr}
+                {addFormik.values.ownershipType === 'COACH_AFFILIATED' ? (
+                  <>
+                    <Field label="اختر الكابتن">
+                      <Select
+                        name="coachId"
+                        value={addFormik.values.coachId}
+                        onChange={(e) => {
+                          addFormik.setFieldValue('coachId', e.target.value);
+                          addFormik.setFieldValue('coachTrackId', '');
+                        }}
+                        className={
+                          addFormik.touched.coachId && addFormik.errors.coachId
+                            ? 'border-rose-500'
+                            : ''
+                        }
+                      >
+                        <option value="">اختر الكابتن...</option>
+                        {coaches.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.nameAr}
                           </option>
                         ))}
-                    </Select>
+                      </Select>
+                      {addFormik.touched.coachId && addFormik.errors.coachId ? (
+                        <p className="text-[11px] text-rose-400 mt-1">
+                          {addFormik.errors.coachId}
+                        </p>
+                      ) : null}
+                    </Field>
+                    {(coaches.find((c) => c.id === addFormik.values.coachId)
+                      ?.tracks?.length ?? 0) > 0 ? (
+                      <Field label="برنامج / حساب الكابتن (اختياري)">
+                        <Select
+                          name="coachTrackId"
+                          value={addFormik.values.coachTrackId}
+                          onChange={addFormik.handleChange}
+                        >
+                          <option value="">
+                            البرنامج الأساسي (
+                            {DISCIPLINE_LABELS[
+                              coaches.find(
+                                (c) => c.id === addFormik.values.coachId,
+                              )!.discipline
+                            ]}
+                            )
+                          </option>
+                          {coaches
+                            .find((c) => c.id === addFormik.values.coachId)
+                            ?.tracks?.map((tr) => (
+                              <option key={tr.id} value={tr.id}>
+                                {tr.nameAr}
+                              </option>
+                            ))}
+                        </Select>
+                      </Field>
+                    ) : null}
+                  </>
+                ) : (
+                  <Field label="ملاحظات المتدرب (اختياري)">
+                    <Input
+                      name="traineeNotes"
+                      placeholder="مثال: سن الطفل، مستوى..."
+                      value={addFormik.values.traineeNotes}
+                      onChange={addFormik.handleChange}
+                    />
                   </Field>
-                ) : null}
+                )}
               </>
-            ) : (
-              <Field label="ملاحظات المتدرب (اختياري)">
-                <Input
-                  placeholder="مثال: سن الطفل، مستوى..."
-                  value={traineeNotes}
-                  onChange={(e) => setTraineeNotes(e.target.value)}
-                />
-              </Field>
-            )}
-            <Field label="ملاحظات صحية (إصابات / حساسية / أمراض مزمنة)" className="md:col-span-2">
+            ) : null}
+            <Field
+              label="ملاحظات صحية (إصابات / حساسية / أمراض مزمنة - اختياري)"
+              className="md:col-span-2"
+            >
               <Input
+                name="healthNotes"
                 placeholder="مثال: إصابة ركبة، حساسية صدر، ضغط..."
-                value={traineeHealthNotes}
-                onChange={(e) => setTraineeHealthNotes(e.target.value)}
+                value={addFormik.values.healthNotes}
+                onChange={addFormik.handleChange}
               />
             </Field>
           </div>
@@ -707,16 +1083,18 @@ export default function TraineesPage() {
           <label className="flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3.5 py-2.5 cursor-pointer select-none">
             <input
               type="checkbox"
-              checked={includeSub}
-              onChange={(e) => setIncludeSub(e.target.checked)}
+              checked={addFormik.values.includeSub}
+              onChange={(e) =>
+                addFormik.setFieldValue('includeSub', e.target.checked)
+              }
               className="h-4 w-4 accent-orange-500 rounded"
             />
             <span className="text-sm font-medium text-zinc-100">
-              تسجيل الاشتراك والمدفوعات الآن (مطابق لسجل الاشتراكات)
+              تسجيل الاشتراك والمدفوعات الآن
             </span>
           </label>
 
-          {includeSub ? (
+          {addFormik.values.includeSub ? (
             <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/50 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-zinc-400">
@@ -729,11 +1107,11 @@ export default function TraineesPage() {
                     variant="outline"
                     onClick={() => {
                       const today = todayIsoDate();
-                      setAddSubSessions(1);
-                      setAddSubStartDate(today);
-                      setAddSubExpiresAt(today);
-                      setAddSubPrice(200);
-                      setAddSubPaid(200);
+                      addFormik.setFieldValue('totalSessions', 1);
+                      addFormik.setFieldValue('startDate', today);
+                      addFormik.setFieldValue('expiresAt', today);
+                      addFormik.setFieldValue('packagePrice', 200);
+                      addFormik.setFieldValue('initialPaidAmount', 200);
                     }}
                   >
                     حصة واحدة (Drop-in)
@@ -744,11 +1122,14 @@ export default function TraineesPage() {
                     variant="outline"
                     onClick={() => {
                       const today = todayIsoDate();
-                      setAddSubSessions(8);
-                      setAddSubStartDate(today);
-                      setAddSubExpiresAt(addDaysIsoDate(today, 30));
-                      setAddSubPrice(1000);
-                      setAddSubPaid(1000);
+                      addFormik.setFieldValue('totalSessions', 8);
+                      addFormik.setFieldValue('startDate', today);
+                      addFormik.setFieldValue(
+                        'expiresAt',
+                        addDaysIsoDate(today, 30),
+                      );
+                      addFormik.setFieldValue('packagePrice', 1000);
+                      addFormik.setFieldValue('initialPaidAmount', 1000);
                     }}
                   >
                     8 حصص / شهر
@@ -759,9 +1140,12 @@ export default function TraineesPage() {
                     variant="outline"
                     onClick={() => {
                       const today = todayIsoDate();
-                      setAddSubSessions(12);
-                      setAddSubStartDate(today);
-                      setAddSubExpiresAt(addDaysIsoDate(today, 30));
+                      addFormik.setFieldValue('totalSessions', 12);
+                      addFormik.setFieldValue('startDate', today);
+                      addFormik.setFieldValue(
+                        'expiresAt',
+                        addDaysIsoDate(today, 30),
+                      );
                     }}
                   >
                     12 حصة / شهر
@@ -770,50 +1154,88 @@ export default function TraineesPage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <Field label="بداية الاشتراك">
+                <Field label="بداية الاشتراك *">
                   <DatePicker
-                    value={addSubStartDate}
-                    onChange={setAddSubStartDate}
+                    value={addFormik.values.startDate}
+                    onChange={(val) => {
+                      addFormik.setFieldValue('startDate', val);
+                      addFormik.setFieldTouched('startDate', true, false);
+                    }}
                     placeholder="تاريخ البداية"
                   />
+                  {addFormik.touched.startDate && addFormik.errors.startDate ? (
+                    <p className="text-[11px] text-rose-400 mt-1">
+                      {addFormik.errors.startDate}
+                    </p>
+                  ) : null}
                 </Field>
-                <Field label="نهاية الاشتراك">
+                <Field label="نهاية الاشتراك *">
                   <DatePicker
-                    value={addSubExpiresAt}
-                    onChange={setAddSubExpiresAt}
+                    value={addFormik.values.expiresAt}
+                    onChange={(val) => {
+                      addFormik.setFieldValue('expiresAt', val);
+                      addFormik.setFieldTouched('expiresAt', true, false);
+                    }}
                     placeholder="تاريخ النهاية"
                   />
+                  {addFormik.touched.expiresAt && addFormik.errors.expiresAt ? (
+                    <p className="text-[11px] text-rose-400 mt-1">
+                      {addFormik.errors.expiresAt}
+                    </p>
+                  ) : null}
                 </Field>
                 <Field label="عدد الحصص">
                   <Input
                     type="number"
                     min={1}
-                    value={addSubSessions}
-                    onChange={(e) => setAddSubSessions(Number(e.target.value))}
+                    name="totalSessions"
+                    value={addFormik.values.totalSessions}
+                    onChange={addFormik.handleChange}
+                    onBlur={addFormik.handleBlur}
                   />
+                  {addFormik.touched.totalSessions &&
+                  addFormik.errors.totalSessions ? (
+                    <p className="text-[11px] text-rose-400 mt-1">
+                      {addFormik.errors.totalSessions}
+                    </p>
+                  ) : null}
                 </Field>
-                <Field label="سعر الاشتراك (ج.م)">
+                <Field label="سعر السيشنز (ج.م) *">
                   <Input
                     type="number"
                     min={0}
-                    value={addSubPrice}
-                    onChange={(e) => setAddSubPrice(Number(e.target.value))}
-                  />
-                </Field>
-                <Field label="المدفوع الآن (ج.م)">
-                  <Input
-                    type="number"
-                    min={0}
-                    value={addSubPaid}
-                    onChange={(e) => setAddSubPaid(Number(e.target.value))}
-                  />
-                </Field>
-                <Field label="طريقة الدفع">
-                  <Select
-                    value={addSubMethod}
-                    onChange={(e) =>
-                      setAddSubMethod(e.target.value as PaymentMethod)
+                    name="packagePrice"
+                    value={addFormik.values.packagePrice}
+                    onChange={addFormik.handleChange}
+                    onBlur={addFormik.handleBlur}
+                    className={
+                      addFormik.touched.packagePrice &&
+                      addFormik.errors.packagePrice
+                        ? 'border-rose-500'
+                        : ''
                     }
+                  />
+                  {addFormik.touched.packagePrice &&
+                  addFormik.errors.packagePrice ? (
+                    <p className="text-[11px] text-rose-400 mt-1">
+                      {addFormik.errors.packagePrice}
+                    </p>
+                  ) : null}
+                </Field>
+                <Field label="المدفوع الآن (ج.م - اختياري)">
+                  <Input
+                    type="number"
+                    min={0}
+                    name="initialPaidAmount"
+                    value={addFormik.values.initialPaidAmount}
+                    onChange={addFormik.handleChange}
+                  />
+                </Field>
+                <Field label="طريقة الدفع (اختياري)">
+                  <Select
+                    name="paymentMethod"
+                    value={addFormik.values.paymentMethod}
+                    onChange={addFormik.handleChange}
                   >
                     <option value="CASH">كاش</option>
                     <option value="INSTAPAY">إنستا باي / تحويل</option>
@@ -822,46 +1244,86 @@ export default function TraineesPage() {
                 </Field>
               </div>
 
+              <label className="flex items-center gap-2 text-xs text-zinc-200 cursor-pointer select-none pt-1">
+                <input
+                  type="checkbox"
+                  checked={addFormik.values.isSplit}
+                  onChange={(e) =>
+                    addFormik.setFieldValue('isSplit', e.target.checked)
+                  }
+                  className="h-4 w-4 accent-orange-500 rounded"
+                />
+                <Split className="h-3.5 w-3.5 text-orange-400" />
+                <span>تقسيم الحصص بين أكثر من مدرب (Split Sessions)</span>
+              </label>
+
+              {addFormik.values.isSplit ? (
+                <SplitSessionsBuilder
+                  coaches={coaches}
+                  totalSessions={Number(addFormik.values.totalSessions)}
+                  allocations={addFormik.values.allocations}
+                  onChange={(next) =>
+                    addFormik.setFieldValue('allocations', next)
+                  }
+                  errorText={
+                    typeof addFormik.errors.allocations === 'string'
+                      ? addFormik.errors.allocations
+                      : undefined
+                  }
+                />
+              ) : null}
+
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <Field label="ملاحظات الدفع / الاشتراك" className="flex-1 min-w-[200px]">
+                <Field
+                  label="ملاحظات الدفع / الاشتراك (اختياري)"
+                  className="flex-1 min-w-[200px]"
+                >
                   <Input
+                    name="subNotes"
                     placeholder="مثال: كاش / تحويل / خصم خاص..."
-                    value={addSubNotes}
-                    onChange={(e) => setAddSubNotes(e.target.value)}
+                    value={addFormik.values.subNotes}
+                    onChange={addFormik.handleChange}
                   />
                 </Field>
                 <div className="pt-5">
                   <Badge
                     tone={
-                      Math.max(0, addSubPrice - addSubPaid) > 0
+                      Math.max(
+                        0,
+                        Number(addFormik.values.packagePrice || 0) -
+                          Number(addFormik.values.initialPaidAmount || 0),
+                      ) > 0
                         ? 'warning'
                         : 'success'
                     }
                   >
                     المتبقي:{' '}
-                    {formatEgp(Math.max(0, addSubPrice - addSubPaid))}
+                    {formatEgp(
+                      Math.max(
+                        0,
+                        Number(addFormik.values.packagePrice || 0) -
+                          Number(addFormik.values.initialPaidAmount || 0),
+                      ),
+                    )}
                   </Badge>
                 </div>
               </div>
             </div>
           ) : null}
-        </div>
-        <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
-          <Button variant="ghost" onClick={() => setShowAddModal(false)}>
-            إلغاء
-          </Button>
-          <Button
-            onClick={() => createTrainee.mutate()}
-            disabled={
-              createTrainee.isPending ||
-              !fullName.trim() ||
-              !phone.trim() ||
-              (ownershipType === 'COACH_AFFILIATED' && !coachId)
-            }
-          >
-            {createTrainee.isPending ? 'جاري الحفظ...' : 'حفظ المتدرب'}
-          </Button>
-        </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setShowAddModal(false)}
+            >
+              إلغاء
+            </Button>
+            <Button type="submit" disabled={createTrainee.isPending}>
+              {createTrainee.isPending ? 'جاري الحفظ...' : 'حفظ المتدرب'}
+            </Button>
+          </div>
+        </form>
       </Modal>
 
       {/* New Subscription Modal (Per-Subscription Coach!) */}
@@ -879,63 +1341,85 @@ export default function TraineesPage() {
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Field label="تبعية هذا الاشتراك">
-              <Select
-                value={subOwnership}
-                onChange={(e) =>
-                  setSubOwnership(e.target.value as OwnershipType)
-                }
-              >
-                <option value="ACADEMY_DIRECT">تابع للأكاديمية (100%)</option>
-                <option value="COACH_AFFILIATED">تابع لمدرب</option>
-              </Select>
-            </Field>
+          {!subIsSplit ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <Field label="تبعية هذا الاشتراك">
+                <Select
+                  value={subOwnership}
+                  onChange={(e) =>
+                    setSubOwnership(e.target.value as OwnershipType)
+                  }
+                >
+                  <option value="ACADEMY_DIRECT">تابع للأكاديمية (100%)</option>
+                  <option value="COACH_AFFILIATED">تابع لمدرب</option>
+                </Select>
+              </Field>
 
-            {subOwnership === 'COACH_AFFILIATED' ? (
-              <>
-                <Field label="الكابتن المسؤول عن هذا الاشتراك">
-                  <Select
-                    value={subCoachId}
-                    onChange={(e) => {
-                      setSubCoachId(e.target.value);
-                      setSubCoachTrackId('');
-                    }}
-                  >
-                    <option value="">اختر الكابتن...</option>
-                    {coaches.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.nameAr}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                {(coaches.find((c) => c.id === subCoachId)?.tracks?.length ?? 0) > 0 ? (
-                  <Field label="برنامج / حساب الكابتن">
+              {subOwnership === 'COACH_AFFILIATED' ? (
+                <>
+                  <Field label="الكابتن المسؤول عن هذا الاشتراك">
                     <Select
-                      value={subCoachTrackId}
-                      onChange={(e) => setSubCoachTrackId(e.target.value)}
+                      value={subCoachId}
+                      onChange={(e) => {
+                        setSubCoachId(e.target.value);
+                        setSubCoachTrackId('');
+                      }}
                     >
-                      <option value="">
-                        البرنامج الأساسي (
-                        {DISCIPLINE_LABELS[
-                          coaches.find((c) => c.id === subCoachId)!.discipline
-                        ]}
-                        )
-                      </option>
-                      {coaches
-                        .find((c) => c.id === subCoachId)
-                        ?.tracks?.map((tr) => (
-                          <option key={tr.id} value={tr.id}>
-                            {tr.nameAr}
-                          </option>
-                        ))}
+                      <option value="">اختر الكابتن...</option>
+                      {coaches.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nameAr}
+                        </option>
+                      ))}
                     </Select>
                   </Field>
-                ) : null}
-              </>
-            ) : null}
-          </div>
+                  {(coaches.find((c) => c.id === subCoachId)?.tracks?.length ?? 0) > 0 ? (
+                    <Field label="برنامج / حساب الكابتن">
+                      <Select
+                        value={subCoachTrackId}
+                        onChange={(e) => setSubCoachTrackId(e.target.value)}
+                      >
+                        <option value="">
+                          البرنامج الأساسي (
+                          {DISCIPLINE_LABELS[
+                            coaches.find((c) => c.id === subCoachId)!.discipline
+                          ]}
+                          )
+                        </option>
+                        {coaches
+                          .find((c) => c.id === subCoachId)
+                          ?.tracks?.map((tr) => (
+                            <option key={tr.id} value={tr.id}>
+                              {tr.nameAr}
+                            </option>
+                          ))}
+                      </Select>
+                    </Field>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          ) : null}
+
+          <label className="flex items-center gap-2 text-xs text-zinc-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={subIsSplit}
+              onChange={(e) => setSubIsSplit(e.target.checked)}
+              className="h-4 w-4 accent-orange-500 rounded"
+            />
+            <Split className="h-3.5 w-3.5 text-orange-400" />
+            <span>تقسيم الحصص بين أكثر من مدرب (Split Sessions)</span>
+          </label>
+
+          {subIsSplit ? (
+            <SplitSessionsBuilder
+              coaches={coaches}
+              totalSessions={totalSessions}
+              allocations={subAllocations}
+              onChange={setSubAllocations}
+            />
+          ) : null}
 
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
             <Field label="بداية الاشتراك">
@@ -1116,7 +1600,7 @@ export default function TraineesPage() {
                 onChange={(e) => setEditFullName(e.target.value)}
               />
             </Field>
-            <Field label="رقم الهاتف *">
+            <Field label="رقم الهاتف (اختياري)">
               <Input
                 value={editPhone}
                 onChange={(e) => setEditPhone(e.target.value)}
@@ -1166,11 +1650,7 @@ export default function TraineesPage() {
           </Button>
           <Button
             onClick={() => updateTrainee.mutate()}
-            disabled={
-              updateTrainee.isPending ||
-              !editFullName.trim() ||
-              !editPhone.trim()
-            }
+            disabled={updateTrainee.isPending || !editFullName.trim()}
           >
             {updateTrainee.isPending ? 'جاري الحفظ...' : 'حفظ التعديلات'}
           </Button>

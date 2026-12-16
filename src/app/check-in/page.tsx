@@ -19,10 +19,14 @@ import type { Trainee } from '@/types/domain';
 interface RecentCheckInItem {
   id: string;
   checkedInAt: string;
+  allocation?: {
+    coach?: { id: string; nameAr: string } | null;
+    coachTrack?: { id: string; nameAr: string } | null;
+  } | null;
   trainee: {
     fullName: string;
     code: string;
-    phone: string;
+    phone?: string | null;
     discipline?: keyof typeof DISCIPLINE_LABELS;
     coach?: { nameAr: string } | null;
   };
@@ -68,13 +72,25 @@ export default function CheckInPage() {
   });
 
   const checkInMutation = useMutation({
-    mutationFn: async (identifier: string) => {
-      setActiveId(identifier);
-      const { data } = await apiClient.post('/check-ins', { identifier });
+    mutationFn: async ({
+      identifier,
+      allocationId,
+    }: {
+      identifier: string;
+      allocationId?: string;
+    }) => {
+      setActiveId(allocationId ?? identifier);
+      const { data } = await apiClient.post('/check-ins', {
+        identifier,
+        ...(allocationId ? { allocationId } : {}),
+      });
       return data;
     },
     onSuccess: (data) => {
-      const msg = `تم تسجيل حضور ${data.trainee.fullName} — المتبقي ${data.subscription.remainingSessions} حصص`;
+      const coachNote = data.deductedFromCoach?.nameAr
+        ? ` (خصم من ${data.deductedFromCoach.nameAr})`
+        : '';
+      const msg = `تم تسجيل حضور ${data.trainee.fullName}${coachNote} — المتبقي ${data.subscription.remainingSessions} حصص`;
       setFeedback({
         type: 'success',
         message: msg,
@@ -128,7 +144,7 @@ export default function CheckInPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (qrCode.trim()) checkInMutation.mutate(qrCode.trim());
+              if (qrCode.trim()) checkInMutation.mutate({ identifier: qrCode.trim() });
             }}
             className="flex gap-2"
           >
@@ -219,23 +235,65 @@ export default function CheckInPage() {
                           </p>
                         ) : null}
                       </div>
-                      <Button
-                        size="sm"
-                        disabled={checkInMutation.isPending}
-                        onClick={() => checkInMutation.mutate(t.id)}
-                      >
-                        {isBusy ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            <span>جاري...</span>
-                          </>
-                        ) : (
-                          <>
-                            <UserCheck className="h-3.5 w-3.5" />
-                            <span>تسجيل حضور</span>
-                          </>
-                        )}
-                      </Button>
+                      {sub?.allocations && sub.allocations.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {sub.allocations.map((alloc) => {
+                            const allocBusy =
+                              checkInMutation.isPending && activeId === alloc.id;
+                            return (
+                              <Button
+                                key={alloc.id}
+                                size="sm"
+                                disabled={
+                                  checkInMutation.isPending ||
+                                  alloc.remainingSessions <= 0
+                                }
+                                onClick={() =>
+                                  checkInMutation.mutate({
+                                    identifier: t.id,
+                                    allocationId: alloc.id,
+                                  })
+                                }
+                              >
+                                {allocBusy ? (
+                                  <>
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    <span>جاري...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck className="h-3.5 w-3.5" />
+                                    <span>
+                                      خصم: {alloc.coach.nameAr} (
+                                      {alloc.remainingSessions})
+                                    </span>
+                                  </>
+                                )}
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={checkInMutation.isPending}
+                          onClick={() =>
+                            checkInMutation.mutate({ identifier: t.id })
+                          }
+                        >
+                          {isBusy ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>جاري...</span>
+                            </>
+                          ) : (
+                            <>
+                              <UserCheck className="h-3.5 w-3.5" />
+                              <span>تسجيل حضور</span>
+                            </>
+                          )}
+                        </Button>
+                      )}
                     </div>
                   );
                 })}
@@ -268,8 +326,12 @@ export default function CheckInPage() {
                     </div>
                     <p className="text-xs text-zinc-400">
                       {r.trainee.code} •{' '}
-                      {r.trainee.coach ? `كابتن: ${r.trainee.coach.nameAr}` : 'أكاديمية مباشر'} •{' '}
-                      {formatDateAr(r.checkedInAt)}
+                      {r.allocation?.coach
+                        ? `خصم من: ${r.allocation.coach.nameAr}`
+                        : r.trainee.coach
+                          ? `كابتن: ${r.trainee.coach.nameAr}`
+                          : 'أكاديمية مباشر'}{' '}
+                      • {formatDateAr(r.checkedInAt)}
                     </p>
                   </div>
                   <Badge tone="success">
