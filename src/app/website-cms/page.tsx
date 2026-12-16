@@ -138,7 +138,7 @@ export default function WebsiteCmsPage() {
   const [editingFaqId, setEditingFaqId] = useState<string | null>(null);
 
   // Academy Info & Legal state
-  const [mobile, setMobile] = useState('01032858805');
+  const [mobiles, setMobiles] = useState<string[]>(['01032858805']);
   const [email, setEmail] = useState('info@ufa-academy.eg');
   const [locationEn, setLocationEn] = useState('6 of October City Club - Gate 7');
   const [locationAr, setLocationAr] = useState('نادي مدينة 6 أكتوبر - بوابة 7');
@@ -190,7 +190,14 @@ export default function WebsiteCmsPage() {
 
       const info = byKey.get('academy_info') as Record<string, string> | undefined;
       if (info) {
-        if (info.mobile) setMobile(info.mobile);
+        const infoMobiles = Array.isArray(info.mobiles)
+          ? (info.mobiles as string[]).filter((m) => typeof m === 'string' && m.trim())
+          : [];
+        if (infoMobiles.length > 0) {
+          setMobiles(infoMobiles.slice(0, 5));
+        } else if (info.mobile) {
+          setMobiles([String(info.mobile)]);
+        }
         if (info.email) setEmail(info.email);
         if (info.location) setLocationEn(info.location);
         if (info.locationAr) setLocationAr(info.locationAr);
@@ -875,11 +882,16 @@ export default function WebsiteCmsPage() {
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-bold text-white">بيانات التواصل ومواعيد التدريب والإجازات والسوشيال</h2>
               <Button
-                onClick={() =>
+                onClick={() => {
+                  const cleanMobiles = mobiles
+                    .map((m) => m.trim())
+                    .filter(Boolean)
+                    .slice(0, 5);
                   saveSettingMutation.mutate({
                     key: 'academy_info',
                     valueJson: {
-                      mobile,
+                      mobile: cleanMobiles[0] || '',
+                      mobiles: cleanMobiles,
                       email,
                       location: locationEn,
                       locationAr,
@@ -893,8 +905,8 @@ export default function WebsiteCmsPage() {
                       tiktokUrl,
                       youtubeUrl,
                     },
-                  })
-                }
+                  });
+                }}
                 disabled={saveSettingMutation.isPending}
               >
                 <Save className="h-4 w-4" />
@@ -903,13 +915,54 @@ export default function WebsiteCmsPage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Field label="رقم التليفون الرئيسي">
-                <Input
-                  dir="ltr"
-                  value={mobile}
-                  onChange={(e) => setMobile(e.target.value.replace(/[^0-9+\s-]/g, ''))}
-                />
-              </Field>
+              <div className="md:col-span-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-zinc-300">
+                    أرقام التليفون ({mobiles.length}/5 بحد أقصى)
+                  </label>
+                  {mobiles.length < 5 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setMobiles([...mobiles, ''])}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>إضافة رقم موبايل</span>
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {mobiles.map((num, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <Input
+                        dir="ltr"
+                        placeholder={`رقم ${idx + 1} (مثال: 010...)`}
+                        value={num}
+                        onChange={(e) => {
+                          const next = [...mobiles];
+                          next[idx] = e.target.value.replace(/[^0-9+\s-]/g, '');
+                          setMobiles(next);
+                        }}
+                      />
+                      {mobiles.length > 1 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="text-rose-400 hover:text-rose-300 hover:bg-rose-950/50 shrink-0"
+                          onClick={() =>
+                            setMobiles(mobiles.filter((_, i) => i !== idx))
+                          }
+                          title="حذف الرقم"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
               <Field label="البريد الإلكتروني الرسمي">
                 <Input dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} />
               </Field>
