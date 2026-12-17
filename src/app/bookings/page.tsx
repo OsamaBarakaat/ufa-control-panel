@@ -16,6 +16,7 @@ import {
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { formatDateAr } from '@/lib/formatters';
+import { useDisciplines } from '@/lib/use-disciplines';
 import type { BookingRequest, BookingStatus, PaginatedResponse } from '@/types/domain';
 
 const STATUS_LABELS: Record<BookingStatus, string> = {
@@ -28,6 +29,7 @@ const STATUS_LABELS: Record<BookingStatus, string> = {
 
 export default function BookingsPage() {
   const qc = useQueryClient();
+  const { labelOf: disciplineLabel } = useDisciplines(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<BookingStatus | 'ALL'>('ALL');
   const [page, setPage] = useState(1);
@@ -142,6 +144,11 @@ export default function BookingsPage() {
                   >
                     {STATUS_LABELS[b.status]}
                   </Badge>
+                  {b.program?.discipline ? (
+                    <Badge tone="info">
+                      {disciplineLabel(b.program.discipline)}
+                    </Badge>
+                  ) : null}
                 </div>
                 <p className="text-xs text-zinc-400">
                   {b.phone} • {b.programLabel} • {formatDateAr(b.createdAt)}

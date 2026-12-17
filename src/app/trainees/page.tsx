@@ -1022,11 +1022,48 @@ export default function TraineesPage() {
                         }
                       >
                         <option value="">اختر الكابتن...</option>
-                        {coaches.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.nameAr}
-                          </option>
-                        ))}
+                        {(() => {
+                          const disc = addFormik.values.discipline;
+                          const matches = coaches.filter(
+                            (c) =>
+                              c.discipline === disc ||
+                              c.tracks?.some(
+                                (tr) => (tr.discipline ?? c.discipline) === disc,
+                              ),
+                          );
+                          const others = coaches.filter(
+                            (c) => !matches.some((m) => m.id === c.id),
+                          );
+                          if (matches.length === 0) {
+                            return coaches.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.nameAr}
+                              </option>
+                            ));
+                          }
+                          return (
+                            <>
+                              <optgroup
+                                label={`كباتن ${disciplineLabel(disc)}`}
+                              >
+                                {matches.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.nameAr}
+                                  </option>
+                                ))}
+                              </optgroup>
+                              {others.length > 0 ? (
+                                <optgroup label="كباتن تخصصات أخرى">
+                                  {others.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.nameAr} ({disciplineLabel(c.discipline)})
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ) : null}
+                            </>
+                          );
+                        })()}
                       </Select>
                       {addFormik.touched.coachId && addFormik.errors.coachId ? (
                         <p className="text-[11px] text-rose-400 mt-1">

@@ -23,6 +23,17 @@ export interface SportCategory {
   sortOrder: number;
   createdAt?: string;
   updatedAt?: string;
+  stats?: {
+    totalTrainees: number;
+    activeTrainees: number;
+    coachesCount: number;
+  };
+  coaches?: Array<{
+    id: string;
+    nameAr: string;
+    viaBase: boolean;
+    trackNames: string[];
+  }>;
 }
 
 export interface AuthUser {
@@ -215,6 +226,13 @@ export interface BookingRequest {
   mode: 'TRIAL' | 'PRIVATE';
   notes?: string;
   status: BookingStatus;
+  program?: {
+    id: string;
+    nameEn: string;
+    nameAr: string;
+    slug: string;
+    discipline?: Discipline;
+  } | null;
   createdAt: string;
 }
 

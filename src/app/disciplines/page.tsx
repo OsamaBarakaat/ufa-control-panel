@@ -218,6 +218,44 @@ export default function DisciplinesPage() {
                 </Badge>
               </div>
 
+              <div className="grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-black/25 p-2.5 text-center">
+                <div>
+                  <div className="text-sm font-bold text-white">
+                    {d.stats?.activeTrainees ?? 0}
+                  </div>
+                  <div className="text-[11px] text-white/50">متدرب نشط</div>
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-white">
+                    {d.stats?.totalTrainees ?? 0}
+                  </div>
+                  <div className="text-[11px] text-white/50">إجمالي المتدربين</div>
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-orange-400">
+                    {d.stats?.coachesCount ?? 0}
+                  </div>
+                  <div className="text-[11px] text-white/50">كباتن</div>
+                </div>
+              </div>
+
+              {d.coaches && d.coaches.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {d.coaches.map((c) => (
+                    <Badge key={c.id} tone="info">
+                      {c.nameAr}
+                      {c.trackNames.length > 0 && !c.viaBase
+                        ? ` (${c.trackNames.join('، ')})`
+                        : ''}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-white/40">
+                  لا يوجد كباتن مرتبطين بهذه الرياضة حالياً
+                </p>
+              )}
+
               <div className="flex items-center justify-between border-t border-white/10 pt-3">
                 <span className="text-xs text-white/40">
                   الترتيب: {d.sortOrder}
