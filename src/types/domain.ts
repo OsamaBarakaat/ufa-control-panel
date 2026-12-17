@@ -12,15 +12,18 @@ export type LeadSource =
   | 'REFERRAL'
   | 'WEBSITE'
   | 'OTHER';
-export type Discipline =
-  | 'KIDS'
-  | 'MMA'
-  | 'KICKBOXING'
-  | 'BOXING'
-  | 'JIU_JITSU'
-  | 'LADIES'
-  | 'WRESTLING'
-  | 'PRIVATE';
+export type Discipline = string;
+
+export interface SportCategory {
+  id: string;
+  key: string;
+  nameAr: string;
+  nameEn: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
 
 export interface AuthUser {
   id: string;

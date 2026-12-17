@@ -37,10 +37,10 @@ import {
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import {
-  DISCIPLINE_LABELS,
   formatDateAr,
   hasPermission,
 } from '@/lib/formatters';
+import { useDisciplines } from '@/lib/use-disciplines';
 import type {
   Discipline,
   Lead,
@@ -165,6 +165,7 @@ export default function LeadsPage() {
   const qc = useQueryClient();
   const { user } = useAuth();
   const canWrite = hasPermission(user, 'leads:write');
+  const { disciplines, labelOf: disciplineLabel } = useDisciplines(true);
 
   const [filterTab, setFilterTab] = useState<'ALL' | 'DUE' | LeadStatus>('ALL');
   const [sourceFilter, setSourceFilter] = useState<LeadSource | 'ALL'>('ALL');
@@ -534,7 +535,7 @@ export default function LeadsPage() {
                     </Badge>
                     {lead.discipline ? (
                       <Badge tone="info">
-                        {DISCIPLINE_LABELS[lead.discipline]}
+                        {disciplineLabel(lead.discipline)}
                       </Badge>
                     ) : null}
                     {reminder ? (
@@ -716,11 +717,13 @@ export default function LeadsPage() {
                 }
               >
                 <option value="">غير محدد</option>
-                {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
+                {disciplines
+                  .filter((d) => d.isActive || d.key === form.discipline)
+                  .map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.nameAr}
+                    </option>
+                  ))}
               </Select>
             </Field>
             <Field label="الحالة">

@@ -17,6 +17,7 @@ import {
   Menu,
   QrCode,
   ShieldCheck,
+  Tags,
   UserPlus,
   Users,
   Wallet,
@@ -68,6 +69,12 @@ const NAV_ITEMS: NavItem[] = [
     href: '/coaches',
     label: 'المدربين والتسويات',
     icon: <Award className="h-4 w-4" />,
+    permission: 'coaches:write',
+  },
+  {
+    href: '/disciplines',
+    label: 'الرياضات والتصنيفات',
+    icon: <Tags className="h-4 w-4" />,
     permission: 'coaches:write',
   },
   {

@@ -59,7 +59,7 @@ export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
   CANCELLED: 'ملغي',
 };
 
-export const DISCIPLINE_LABELS: Record<Discipline, string> = {
+export const DISCIPLINE_LABELS: Record<string, string> = {
   KIDS: 'أطفال (Kids)',
   MMA: 'فنون القتال المختلطة (MMA)',
   KICKBOXING: 'كيك بوكسينج',
@@ -69,3 +69,13 @@ export const DISCIPLINE_LABELS: Record<Discipline, string> = {
   WRESTLING: 'مصارعة',
   PRIVATE: 'تدريب خاص (1-on-1)',
 };
+
+export function getDisciplineLabel(
+  key?: string | null,
+  categories?: Array<{ key: string; nameAr: string }>,
+): string {
+  if (!key) return '—';
+  const found = categories?.find((item) => item.key === key);
+  if (found) return found.nameAr;
+  return DISCIPLINE_LABELS[key] ?? key;
+}

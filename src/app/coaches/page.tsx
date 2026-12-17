@@ -41,7 +41,8 @@ import {
   TableSkeleton,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
-import { DISCIPLINE_LABELS, formatDateAr, formatEgp } from '@/lib/formatters';
+import { formatDateAr, formatEgp } from '@/lib/formatters';
+import { useDisciplines } from '@/lib/use-disciplines';
 import type {
   Coach,
   CoachCompensationType,
@@ -100,6 +101,7 @@ const COMP_LABELS: Record<CoachCompensationType, string> = {
 
 export default function CoachesPage() {
   const qc = useQueryClient();
+  const { disciplines, labelOf: disciplineLabel } = useDisciplines(true);
   const [selectedCoachId, setSelectedCoachId] = useState<string | null>(null);
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [modalCoach, setModalCoach] = useState<Partial<Coach> | null>(null);
@@ -196,10 +198,10 @@ export default function CoachesPage() {
           compType === 'PER_SESSION' ? Number(modalCoach.sessionRate ?? 0) : 0,
         websiteTitleAr:
           modalCoach.websiteTitleAr ||
-          `مدرب ${DISCIPLINE_LABELS[modalCoach.discipline ?? 'MMA']}`,
+          `مدرب ${disciplineLabel(modalCoach.discipline ?? 'MMA')}`,
         websiteTitleEn:
           modalCoach.websiteTitleEn ||
-          `${DISCIPLINE_LABELS[modalCoach.discipline ?? 'MMA']} Coach`,
+          `${disciplineLabel(modalCoach.discipline ?? 'MMA')} Coach`,
         imageUrl: modalCoach.imageUrl,
         galleryJson: modalCoach.galleryJson,
         phone: modalCoach.phone,
@@ -478,7 +480,7 @@ export default function CoachesPage() {
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-white truncate">
-                            الأساسي: {DISCIPLINE_LABELS[c.discipline]}
+                            الأساسي: {disciplineLabel(c.discipline)}
                           </p>
                           <p className="text-[11px] text-zinc-400">
                             {c.compensationType === 'PER_SESSION'
@@ -782,7 +784,7 @@ export default function CoachesPage() {
           settlement
             ? `كشف تسوية — ${settlement.coach.nameAr} (${
                 selectedTrackId === 'base'
-                  ? `الأساسي: ${DISCIPLINE_LABELS[settlement.coach.discipline]}`
+                  ? `الأساسي: ${disciplineLabel(settlement.coach.discipline)}`
                   : settlement.activeTrack
                     ? settlement.activeTrack.nameAr
                     : 'كل البرامج'
@@ -805,7 +807,7 @@ export default function CoachesPage() {
                   : 'bg-zinc-950/70 text-zinc-300 border-zinc-800 hover:bg-zinc-800'
               }`}
             >
-              البرنامج الأساسي ({DISCIPLINE_LABELS[settlement.coach.discipline]})
+              البرنامج الأساسي ({disciplineLabel(settlement.coach.discipline)})
             </button>
             {settlement.tracks.map((tr) => (
               <button
@@ -1079,11 +1081,16 @@ export default function CoachesPage() {
                     })
                   }
                 >
-                  {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
-                    <option key={k} value={k}>
-                      {label}
-                    </option>
-                  ))}
+                  {disciplines
+                    .filter(
+                      (d) =>
+                        d.isActive || d.key === (modalCoach.discipline ?? 'MMA'),
+                    )
+                    .map((d) => (
+                      <option key={d.key} value={d.key}>
+                        {d.nameAr}
+                      </option>
+                    ))}
                 </Select>
               </Field>
               <Field label="نظام المحاسبة">
@@ -1372,7 +1379,7 @@ export default function CoachesPage() {
                         .filter((c) => c.id !== deleteTarget.id && c.isActive)
                         .map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.nameAr} ({DISCIPLINE_LABELS[c.discipline]})
+                            {c.nameAr} ({disciplineLabel(c.discipline)})
                           </option>
                         ))}
                     </Select>
@@ -1455,11 +1462,13 @@ export default function CoachesPage() {
                   setTrackDiscipline(e.target.value as Discipline)
                 }
               >
-                {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
+                {disciplines
+                  .filter((d) => d.isActive || d.key === trackDiscipline)
+                  .map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.nameAr}
+                    </option>
+                  ))}
               </Select>
             </Field>
             <Field label="طريقة المحاسبة">

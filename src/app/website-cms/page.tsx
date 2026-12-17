@@ -34,7 +34,7 @@ import {
   Textarea,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
-import { DISCIPLINE_LABELS } from '@/lib/formatters';
+import { useDisciplines } from '@/lib/use-disciplines';
 import type { Discipline, Program } from '@/types/domain';
 
 interface SiteSettingRow {
@@ -98,6 +98,7 @@ const DEFAULT_FACILITIES: FacilityItem[] = [
 
 export default function WebsiteCmsPage() {
   const qc = useQueryClient();
+  const { disciplines } = useDisciplines(true);
   const [tab, setTab] = useState<'programs' | 'media' | 'marquee' | 'faqs' | 'settings'>('programs');
   const [editingProgram, setEditingProgram] = useState<Partial<Program> | null>(null);
   const [faqModalOpen, setFaqModalOpen] = useState(false);
@@ -1084,11 +1085,17 @@ export default function WebsiteCmsPage() {
                         })
                       }
                     >
-                      {Object.entries(DISCIPLINE_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
+                      {disciplines
+                        .filter(
+                          (d) =>
+                            d.isActive ||
+                            d.key === (editingProgram.discipline ?? 'MMA'),
+                        )
+                        .map((d) => (
+                          <option key={d.key} value={d.key}>
+                            {d.nameAr}
+                          </option>
+                        ))}
                     </Select>
                   </Field>
                 </>

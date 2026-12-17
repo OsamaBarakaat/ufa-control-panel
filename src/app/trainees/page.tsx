@@ -32,11 +32,11 @@ import {
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import {
-  DISCIPLINE_LABELS,
   formatDateAr,
   formatEgp,
   SUBSCRIPTION_STATUS_LABELS,
 } from '@/lib/formatters';
+import { useDisciplines } from '@/lib/use-disciplines';
 import type {
   Coach,
   Discipline,
@@ -172,6 +172,7 @@ function SplitSessionsBuilder({
   onChange: (next: SplitAllocationDraft[]) => void;
   errorText?: string;
 }) {
+  const { labelOf: disciplineLabel } = useDisciplines(true);
   const sum = allocations.reduce((acc, a) => acc + Number(a.sessions || 0), 0);
   const matches = sum === Number(totalSessions || 0);
 
@@ -243,7 +244,7 @@ function SplitSessionsBuilder({
                     }}
                   >
                     <option value="">
-                      الأساسي ({DISCIPLINE_LABELS[coachObj.discipline]})
+                      الأساسي ({disciplineLabel(coachObj.discipline)})
                     </option>
                     {coachObj.tracks?.map((tr) => (
                       <option key={tr.id} value={tr.id}>
@@ -299,6 +300,7 @@ function SplitSessionsBuilder({
 
 export default function TraineesPage() {
   const qc = useQueryClient();
+  const { disciplines, labelOf: disciplineLabel } = useDisciplines(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TraineeFilter>('ALL');
   const [page, setPage] = useState(1);
@@ -740,7 +742,7 @@ export default function TraineesPage() {
                         </span>
                         <Badge>{t.code}</Badge>
                         <Badge tone="info">
-                          {DISCIPLINE_LABELS[t.discipline]}
+                          {disciplineLabel(t.discipline)}
                         </Badge>
                       </div>
                       <p className="text-xs text-zinc-400">{t.phone}</p>
@@ -973,11 +975,16 @@ export default function TraineesPage() {
                 value={addFormik.values.discipline}
                 onChange={addFormik.handleChange}
               >
-                {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
+                {disciplines
+                  .filter(
+                    (d) =>
+                      d.isActive || d.key === addFormik.values.discipline,
+                  )
+                  .map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.nameAr}
+                    </option>
+                  ))}
               </Select>
             </Field>
             {!(addFormik.values.includeSub && addFormik.values.isSplit) ? (
@@ -1037,11 +1044,11 @@ export default function TraineesPage() {
                         >
                           <option value="">
                             البرنامج الأساسي (
-                            {DISCIPLINE_LABELS[
+                            {disciplineLabel(
                               coaches.find(
                                 (c) => c.id === addFormik.values.coachId,
-                              )!.discipline
-                            ]}
+                              )?.discipline,
+                            )}
                             )
                           </option>
                           {coaches
@@ -1381,9 +1388,10 @@ export default function TraineesPage() {
                       >
                         <option value="">
                           البرنامج الأساسي (
-                          {DISCIPLINE_LABELS[
-                            coaches.find((c) => c.id === subCoachId)!.discipline
-                          ]}
+                          {disciplineLabel(
+                            coaches.find((c) => c.id === subCoachId)
+                              ?.discipline,
+                          )}
                           )
                         </option>
                         {coaches
@@ -1621,11 +1629,16 @@ export default function TraineesPage() {
                   setEditDiscipline(e.target.value as Discipline)
                 }
               >
-                {Object.entries(DISCIPLINE_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
+                {disciplines
+                  .filter(
+                    (d) =>
+                      d.isActive || d.key === addFormik.values.discipline,
+                  )
+                  .map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.nameAr}
+                    </option>
+                  ))}
               </Select>
             </Field>
           </div>

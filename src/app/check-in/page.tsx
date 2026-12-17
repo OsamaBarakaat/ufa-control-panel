@@ -13,7 +13,8 @@ import {
 import { DashboardShell } from '@/components/dashboard-shell';
 import { Badge, Button, Card, Input, ListSkeleton } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
-import { DISCIPLINE_LABELS, formatDateAr, formatEgp } from '@/lib/formatters';
+import { formatDateAr, formatEgp } from '@/lib/formatters';
+import { useDisciplines } from '@/lib/use-disciplines';
 import type { Trainee } from '@/types/domain';
 
 interface RecentCheckInItem {
@@ -27,7 +28,7 @@ interface RecentCheckInItem {
     fullName: string;
     code: string;
     phone?: string | null;
-    discipline?: keyof typeof DISCIPLINE_LABELS;
+    discipline?: string;
     coach?: { nameAr: string } | null;
   };
   subscription: { remainingSessions: number; remainingBalance: string };
@@ -35,6 +36,7 @@ interface RecentCheckInItem {
 
 export default function CheckInPage() {
   const queryClient = useQueryClient();
+  const { labelOf: disciplineLabel } = useDisciplines(true);
   const [query, setQuery] = useState('');
   const [qrCode, setQrCode] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -221,7 +223,7 @@ export default function CheckInPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-white">{t.fullName}</span>
                           <Badge tone="info">{t.code}</Badge>
-                          <Badge>{DISCIPLINE_LABELS[t.discipline]}</Badge>
+                          <Badge>{disciplineLabel(t.discipline)}</Badge>
                         </div>
                         <p className="text-xs text-zinc-400">
                           {t.phone} •{' '}
@@ -321,7 +323,7 @@ export default function CheckInPage() {
                         {r.trainee.fullName}
                       </span>
                       {r.trainee.discipline ? (
-                        <Badge>{DISCIPLINE_LABELS[r.trainee.discipline]}</Badge>
+                        <Badge>{disciplineLabel(r.trainee.discipline)}</Badge>
                       ) : null}
                     </div>
                     <p className="text-xs text-zinc-400">
