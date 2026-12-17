@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
   Edit3,
@@ -19,14 +19,22 @@ import {
   Input,
   ListSkeleton,
   Modal,
+  Select,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
 import { useDisciplines } from '@/lib/use-disciplines';
-import type { SportCategory } from '@/types/domain';
+import type { Coach, SportCategory } from '@/types/domain';
 
 export default function DisciplinesPage() {
   const qc = useQueryClient();
   const { disciplines, isLoading } = useDisciplines(true);
+  const { data: coaches = [] } = useQuery({
+    queryKey: ['coaches'],
+    queryFn: async () => {
+      const res = await apiClient.get<Coach[]>('/coaches');
+      return res.data;
+    },
+  });
 
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<SportCategory | null>(null);
@@ -35,6 +43,8 @@ export default function DisciplinesPage() {
   const [nameEn, setNameEn] = useState('');
   const [keyInput, setKeyInput] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
+  const [selectedCoachIds, setSelectedCoachIds] = useState<string[]>([]);
+  const [coachToAddId, setCoachToAddId] = useState('');
   const [formError, setFormError] = useState('');
 
   const [feedback, setFeedback] = useState<{
@@ -44,6 +54,7 @@ export default function DisciplinesPage() {
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ['disciplines'] });
+    qc.invalidateQueries({ queryKey: ['coaches'] });
   };
 
   const createMutation = useMutation({
@@ -52,6 +63,7 @@ export default function DisciplinesPage() {
       nameEn?: string;
       key?: string;
       sortOrder?: number;
+      coachIds?: string[];
     }) => apiClient.post<SportCategory>('/disciplines', payload),
     onSuccess: () => {
       invalidateAll();
@@ -79,6 +91,7 @@ export default function DisciplinesPage() {
         nameEn: string;
         isActive: boolean;
         sortOrder: number;
+        coachIds: string[];
       }>;
     }) => apiClient.patch<SportCategory>(`/disciplines/${id}`, payload),
     onSuccess: () => {
@@ -111,6 +124,8 @@ export default function DisciplinesPage() {
     setNameEn('');
     setKeyInput('');
     setSortOrder(String(disciplines.length + 1));
+    setSelectedCoachIds([]);
+    setCoachToAddId('');
     setFormError('');
     setShowAdd(true);
   };
@@ -119,6 +134,8 @@ export default function DisciplinesPage() {
     setNameAr(item.nameAr);
     setNameEn(item.nameEn);
     setSortOrder(String(item.sortOrder));
+    setSelectedCoachIds(item.coaches?.map((c) => c.id) ?? []);
+    setCoachToAddId('');
     setFormError('');
     setEditing(item);
   };
@@ -134,6 +151,7 @@ export default function DisciplinesPage() {
       nameEn: nameEn.trim() || undefined,
       key: keyInput.trim() || undefined,
       sortOrder: Number(sortOrder) || 0,
+      coachIds: selectedCoachIds,
     });
   };
 
@@ -150,8 +168,78 @@ export default function DisciplinesPage() {
         nameAr: nameAr.trim(),
         nameEn: nameEn.trim() || nameAr.trim(),
         sortOrder: Number(sortOrder) || 0,
+        coachIds: selectedCoachIds,
       },
     });
+  };
+
+  const renderCoachesPicker = () => {
+    const activeCoaches = coaches.filter((c) => c.isActive);
+    const availableToAdd = activeCoaches.filter(
+      (c) => !selectedCoachIds.includes(c.id),
+    );
+    return (
+      <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/25 p-3">
+        <label className="block text-xs font-medium text-white/80">
+          الكباتن المرتبطين بهذه الرياضة ({selectedCoachIds.length})
+        </label>
+        {selectedCoachIds.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {selectedCoachIds.map((cid) => {
+              const coach = coaches.find((c) => c.id === cid);
+              return (
+                <span
+                  key={cid}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/15 px-2.5 py-1 text-xs text-sky-200"
+                >
+                  <span>{coach?.nameAr ?? cid}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedCoachIds((prev) =>
+                        prev.filter((id) => id !== cid),
+                      )
+                    }
+                    className="rounded-full p-0.5 text-sky-300 hover:bg-sky-500/30 hover:text-white"
+                    title="إزالة الكابتن من هذه الرياضة"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-xs text-white/40">
+            لم يتم ربط كباتن بهذه الرياضة بعد
+          </p>
+        )}
+
+        <div className="flex gap-2">
+          <Select
+            value={coachToAddId}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val && !selectedCoachIds.includes(val)) {
+                setSelectedCoachIds((prev) => [...prev, val]);
+              }
+              setCoachToAddId('');
+            }}
+          >
+            <option value="">
+              {availableToAdd.length > 0
+                ? '+ اختر كابتن لإضافته لهذه الرياضة...'
+                : 'تم إضافة كل الكباتن النشطين'}
+            </option>
+            {availableToAdd.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nameAr}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -366,6 +454,8 @@ export default function DisciplinesPage() {
             </div>
           </div>
 
+          {renderCoachesPicker()}
+
           <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
@@ -424,6 +514,8 @@ export default function DisciplinesPage() {
               onChange={(e) => setSortOrder(e.target.value)}
             />
           </div>
+
+          {renderCoachesPicker()}
 
           <div className="flex justify-end gap-2 pt-2">
             <Button
