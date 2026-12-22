@@ -10,6 +10,7 @@ import {
   BellRing,
   Briefcase,
   CalendarCheck,
+  ClipboardList,
   Globe,
   LayoutDashboard,
   Loader2,
@@ -45,6 +46,12 @@ const NAV_ITEMS: NavItem[] = [
     href: '/check-in',
     label: 'تسجيل الحضور (Check-in)',
     icon: <QrCode className="h-4 w-4" />,
+    permission: 'checkin:create',
+  },
+  {
+    href: '/attendance',
+    label: 'سجل الحضور',
+    icon: <ClipboardList className="h-4 w-4" />,
     permission: 'checkin:create',
   },
   {

@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Loader2, Printer, UserCheck } from 'lucide-react';
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Printer } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
 import {
   Badge,
@@ -52,10 +52,6 @@ interface CoachPortalData {
 }
 
 export default function MyAcademyPage() {
-  const qc = useQueryClient();
-  const [checkingId, setCheckingId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-
   const { data, isLoading } = useQuery({
     queryKey: ['coach-my-portal'],
     queryFn: async () => {
@@ -66,28 +62,10 @@ export default function MyAcademyPage() {
     },
   });
 
-  const checkInMutation = useMutation({
-    mutationFn: async (traineeId: string) => {
-      setCheckingId(traineeId);
-      const { data: res } = await apiClient.post('/check-ins', {
-        identifier: traineeId,
-      });
-      return res;
-    },
-    onSuccess: (res) => {
-      setToast(
-        `تم تسجيل حضور ${res.trainee.fullName} — المتبقي ${res.subscription.remainingSessions} حصص`,
-      );
-      setTimeout(() => setToast(null), 3500);
-      qc.invalidateQueries({ queryKey: ['coach-my-portal'] });
-    },
-    onSettled: () => setCheckingId(null),
-  });
-
   return (
     <DashboardShell
       title="بوابة الكابتن الخاصة"
-      subtitle="عرض متدربينك، التحصيلات، ونصيبك الشهري + تسجيل حضور متدربينك"
+      subtitle="عرض متدربينك، التحصيلات، ونصيبك الشهري"
       actions={
         <Button variant="outline" onClick={() => window.print()}>
           <Printer className="h-4 w-4" />
@@ -95,12 +73,6 @@ export default function MyAcademyPage() {
         </Button>
       }
     >
-      {toast ? (
-        <div className="fixed bottom-5 left-5 z-50 flex items-center gap-2 rounded-xl border border-emerald-700 bg-emerald-950/95 px-4 py-3 text-sm font-semibold text-emerald-200 shadow-2xl">
-          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-          <span>{toast}</span>
-        </div>
-      ) : null}
 
       <div className="space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -136,7 +108,6 @@ export default function MyAcademyPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {data.trainees.map((t) => {
                 const sub = t.subscriptions?.[0];
-                const busy = checkInMutation.isPending && checkingId === t.id;
                 return (
                   <div
                     key={t.id}
@@ -154,25 +125,6 @@ export default function MyAcademyPage() {
                           : ' • بدون اشتراك نشط'}
                       </p>
                     </div>
-                    {sub && sub.status === 'ACTIVE' && sub.remainingSessions > 0 ? (
-                      <Button
-                        size="sm"
-                        disabled={checkInMutation.isPending}
-                        onClick={() => checkInMutation.mutate(t.id)}
-                      >
-                        {busy ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            <span>جاري...</span>
-                          </>
-                        ) : (
-                          <>
-                            <UserCheck className="h-3.5 w-3.5" />
-                            <span>تسجيل حضور</span>
-                          </>
-                        )}
-                      </Button>
-                    ) : null}
                   </div>
                 );
               })}

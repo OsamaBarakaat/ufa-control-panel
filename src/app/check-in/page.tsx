@@ -1,23 +1,36 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  CalendarDays,
   CheckCircle2,
+  Clock,
   Loader2,
   QrCode,
   Search,
+  Undo2,
   UserCheck,
+  Users,
 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
-import { Badge, Button, Card, Input, ListSkeleton } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmModal,
+  Input,
+  ListSkeleton,
+} from '@/components/ui';
 import { apiClient } from '@/lib/api-client';
-import { formatDateAr, formatEgp } from '@/lib/formatters';
+import { formatEgp, hasPermission } from '@/lib/formatters';
+import { useAuth } from '@/components/providers';
 import { useDisciplines } from '@/lib/use-disciplines';
 import type { Trainee } from '@/types/domain';
 
-interface RecentCheckInItem {
+interface TodayCheckInItem {
   id: string;
   checkedInAt: string;
   allocation?: {
@@ -25,21 +38,59 @@ interface RecentCheckInItem {
     coachTrack?: { id: string; nameAr: string } | null;
   } | null;
   trainee: {
+    id: string;
     fullName: string;
     code: string;
     phone?: string | null;
     discipline?: string;
-    coach?: { nameAr: string } | null;
+    coach?: { id: string; nameAr: string } | null;
   };
-  subscription: { remainingSessions: number; remainingBalance: string };
+  subscription: {
+    id: string;
+    remainingSessions: number;
+    totalSessions: number;
+    remainingBalance: string;
+  };
+  recordedBy?: {
+    id: string;
+    fullName: string;
+    fullNameAr?: string | null;
+  } | null;
+}
+
+interface TodayCheckInsResponse {
+  date: string;
+  totalCount: number;
+  items: TodayCheckInItem[];
+}
+
+function formatCairoTime(dateStr: string): string {
+  return new Date(dateStr).toLocaleTimeString('ar-EG', {
+    timeZone: 'Africa/Cairo',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatCairoFullDate(ymd: string): string {
+  if (!ymd) return '';
+  return new Date(`${ymd}T12:00:00`).toLocaleDateString('ar-EG', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
 }
 
 export default function CheckInPage() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canUndo = hasPermission(user, 'checkin:create');
   const { labelOf: disciplineLabel } = useDisciplines(true);
   const [query, setQuery] = useState('');
   const [qrCode, setQrCode] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [undoTarget, setUndoTarget] = useState<TodayCheckInItem | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -65,13 +116,17 @@ export default function CheckInPage() {
     staleTime: 10_000,
   });
 
-  const { data: recent = [], isLoading: recentLoading } = useQuery({
-    queryKey: ['checkin-recent'],
+  const { data: todayData, isLoading: todayLoading } = useQuery({
+    queryKey: ['checkin-today'],
     queryFn: async () => {
-      const { data } = await apiClient.get<RecentCheckInItem[]>('/check-ins/recent');
+      const { data } = await apiClient.get<TodayCheckInsResponse>('/check-ins/today');
       return data;
     },
+    refetchInterval: 60_000,
   });
+
+  const todayItems = todayData?.items ?? [];
+  const todayCount = todayData?.totalCount ?? 0;
 
   const checkInMutation = useMutation({
     mutationFn: async ({
@@ -100,7 +155,8 @@ export default function CheckInPage() {
       });
       showToast('success', msg);
       setQrCode('');
-      queryClient.invalidateQueries({ queryKey: ['checkin-recent'] });
+      queryClient.invalidateQueries({ queryKey: ['checkin-today'] });
+      queryClient.invalidateQueries({ queryKey: ['checkin-history'] });
       queryClient.invalidateQueries({ queryKey: ['checkin-search'] });
     },
     onError: (err: unknown) => {
@@ -115,10 +171,46 @@ export default function CheckInPage() {
     },
   });
 
+  const undoMutation = useMutation({
+    mutationFn: async (checkInId: string) => {
+      const { data } = await apiClient.delete<{
+        undone: boolean;
+        traineeName: string;
+        remainingSessions: number;
+      }>(`/check-ins/${checkInId}`);
+      return data;
+    },
+    onSuccess: (data) => {
+      const msg = `تم إلغاء حضور ${data.traineeName} وإرجاع الحصة (المتبقي الآن ${data.remainingSessions} حصص)`;
+      setFeedback({ type: 'success', message: msg });
+      showToast('success', msg);
+      setUndoTarget(null);
+      queryClient.invalidateQueries({ queryKey: ['checkin-today'] });
+      queryClient.invalidateQueries({ queryKey: ['checkin-history'] });
+      queryClient.invalidateQueries({ queryKey: ['checkin-search'] });
+      queryClient.invalidateQueries({ queryKey: ['trainees'] });
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || 'تعذر إلغاء الحضور';
+      showToast('error', msg);
+      setUndoTarget(null);
+    },
+  });
+
   return (
     <DashboardShell
-      title="تسجيل الحضور السريع (Check-in)"
-      subtitle="امسح كود QR أو ابحث بالاسم / رقم الهاتف لخصم حصة فوراً"
+      title="تسجيل الحضور اليومي (Check-in)"
+      subtitle="امسح كود QR أو ابحث بالاسم / رقم الهاتف — كشف اليوم يتجدد تلقائياً الساعة 12 منتصف الليل"
+      actions={
+        <Link href="/attendance">
+          <Button variant="outline">
+            <CalendarDays className="h-4 w-4" />
+            <span>سجل الحضور الشامل</span>
+          </Button>
+        </Link>
+      }
     >
       {toast ? (
         <div
@@ -305,46 +397,102 @@ export default function CheckInPage() {
         </Card>
 
         <Card className="space-y-3">
-          <h2 className="font-bold text-white">آخر عمليات الحضور</h2>
-          {recentLoading ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-800">
+            <div>
+              <h2 className="font-bold text-white flex items-center gap-2">
+                <Users className="h-5 w-5 text-orange-500" />
+                <span>كشف الحضور اليومي</span>
+              </h2>
+              {todayData?.date ? (
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  {formatCairoFullDate(todayData.date)} • ينتهي الساعة 12:00 منتصف الليل
+                </p>
+              ) : null}
+            </div>
+            <Badge tone="info" className="text-xs px-2.5 py-1">
+              حضر اليوم: {todayCount}
+            </Badge>
+          </div>
+
+          {todayLoading ? (
             <ListSkeleton count={5} />
-          ) : recent.length === 0 ? (
-            <p className="text-sm text-zinc-500">لا توجد عمليات حضور مسجلة بعد.</p>
+          ) : todayItems.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-zinc-800 py-10 text-center text-sm text-zinc-500">
+              لم يتم تسجيل أي حضور اليوم حتى الآن.
+            </div>
           ) : (
             <div className="space-y-2 max-h-[540px] overflow-y-auto">
-              {recent.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-white">
-                        {r.trainee.fullName}
-                      </span>
-                      {r.trainee.discipline ? (
-                        <Badge>{disciplineLabel(r.trainee.discipline)}</Badge>
+              {todayItems.map((r) => {
+                const coachLabel = r.allocation?.coach
+                  ? `كابتن: ${r.allocation.coach.nameAr}`
+                  : r.trainee.coach
+                    ? `كابتن: ${r.trainee.coach.nameAr}`
+                    : 'أكاديمية مباشر';
+                return (
+                  <div
+                    key={r.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-white">
+                          {r.trainee.fullName}
+                        </span>
+                        <Badge tone="info">{r.trainee.code}</Badge>
+                        {r.trainee.discipline ? (
+                          <Badge>{disciplineLabel(r.trainee.discipline)}</Badge>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-zinc-400 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-zinc-300">
+                          <Clock className="h-3 w-3 text-orange-400" />
+                          {formatCairoTime(r.checkedInAt)}
+                        </span>
+                        <span>•</span>
+                        <span>{coachLabel}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Badge tone="success">
+                        متبقي {r.subscription.remainingSessions} حصص
+                      </Badge>
+                      {canUndo ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-rose-900/70 text-rose-300 hover:bg-rose-950/60"
+                          onClick={() => setUndoTarget(r)}
+                          title="إلغاء الحضور وإرجاع الحصة"
+                        >
+                          <Undo2 className="h-3.5 w-3.5" />
+                          <span>Undo</span>
+                        </Button>
                       ) : null}
                     </div>
-                    <p className="text-xs text-zinc-400">
-                      {r.trainee.code} •{' '}
-                      {r.allocation?.coach
-                        ? `خصم من: ${r.allocation.coach.nameAr}`
-                        : r.trainee.coach
-                          ? `كابتن: ${r.trainee.coach.nameAr}`
-                          : 'أكاديمية مباشر'}{' '}
-                      • {formatDateAr(r.checkedInAt)}
-                    </p>
                   </div>
-                  <Badge tone="success">
-                    متبقي {r.subscription.remainingSessions} حصص
-                  </Badge>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Card>
       </div>
+
+      <ConfirmModal
+        open={Boolean(undoTarget)}
+        title="تأكيد إلغاء الحضور (Undo)"
+        message={
+          undoTarget
+            ? `هل تريد إلغاء حضور "${undoTarget.trainee.fullName}" المسجل الساعة ${formatCairoTime(undoTarget.checkedInAt)} وإرجاع الحصة لرصيد الاشتراك؟`
+            : ''
+        }
+        confirmLabel="نعم، إلغاء الحضور"
+        loading={undoMutation.isPending}
+        onClose={() => setUndoTarget(null)}
+        onConfirm={() => {
+          if (undoTarget) undoMutation.mutate(undoTarget.id);
+        }}
+      />
     </DashboardShell>
   );
 }

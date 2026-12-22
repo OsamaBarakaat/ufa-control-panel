@@ -8,16 +8,19 @@ import {
   AlertTriangle,
   Edit3,
   HeartPulse,
+  Minus,
   PauseCircle,
   PlayCircle,
   Plus,
   Search,
+  SlidersHorizontal,
   Split,
   Trash2,
   Wallet,
 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
 import { DatePicker } from '@/components/date-picker';
+import { useAuth } from '@/components/providers';
 import {
   Badge,
   Button,
@@ -34,6 +37,7 @@ import { apiClient } from '@/lib/api-client';
 import {
   formatDateAr,
   formatEgp,
+  hasPermission,
   SUBSCRIPTION_STATUS_LABELS,
 } from '@/lib/formatters';
 import { useDisciplines } from '@/lib/use-disciplines';
@@ -43,6 +47,7 @@ import type {
   OwnershipType,
   PaginatedResponse,
   PaymentMethod,
+  Subscription,
   Trainee,
 } from '@/types/domain';
 
@@ -300,6 +305,8 @@ function SplitSessionsBuilder({
 
 export default function TraineesPage() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const canWriteSubscriptions = hasPermission(user, 'subscriptions:write');
   const { disciplines, labelOf: disciplineLabel } = useDisciplines(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TraineeFilter>('ALL');
@@ -390,6 +397,16 @@ export default function TraineesPage() {
   const [freezeSubId, setFreezeSubId] = useState<string | null>(null);
   const [freezeDays, setFreezeDays] = useState(7);
   const [freezeReason, setFreezeReason] = useState('طلب المتدرب');
+
+  // Adjust Remaining Sessions Modal
+  const [adjustTarget, setAdjustTarget] = useState<{
+    sub: Subscription;
+    traineeName: string;
+  } | null>(null);
+  const [adjustAllocationId, setAdjustAllocationId] = useState('');
+  const [adjustRemaining, setAdjustRemaining] = useState(0);
+  const [adjustReason, setAdjustReason] = useState('');
+  const [adjustError, setAdjustError] = useState('');
 
   const { data: traineesData, isLoading } = useQuery({
     queryKey: ['trainees', page, search, statusFilter],
@@ -630,6 +647,41 @@ export default function TraineesPage() {
     },
   });
 
+  const adjustSessionsMutation = useMutation({
+    mutationFn: async () => {
+      if (!adjustTarget) return;
+      const { sub } = adjustTarget;
+      const hasAllocs = Boolean(sub.allocations && sub.allocations.length > 0);
+      const selectedAlloc = hasAllocs
+        ? sub.allocations?.find((a) => a.id === adjustAllocationId) ??
+          sub.allocations?.[0]
+        : undefined;
+      const currentVal = selectedAlloc
+        ? selectedAlloc.remainingSessions
+        : sub.remainingSessions;
+      const delta = adjustRemaining - currentVal;
+      if (delta === 0) return;
+
+      await apiClient.patch(`/subscriptions/${sub.id}/sessions`, {
+        delta,
+        ...(selectedAlloc ? { allocationId: selectedAlloc.id } : {}),
+        ...(adjustReason.trim() ? { reason: adjustReason.trim() } : {}),
+      });
+    },
+    onSuccess: () => {
+      setAdjustTarget(null);
+      setAdjustReason('');
+      setAdjustError('');
+      invalidateAllRelated();
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string | string[] } } })
+          ?.response?.data?.message || 'تعذر تعديل عدد الحصص';
+      setAdjustError(Array.isArray(msg) ? msg.join('، ') : msg);
+    },
+  });
+
   const resumeMutation = useMutation({
     mutationFn: async (subId: string) => {
       await apiClient.post(`/subscriptions/${subId}/resume`);
@@ -846,6 +898,27 @@ export default function TraineesPage() {
                               >
                                 <Wallet className="h-3.5 w-3.5" />
                                 <span>سداد</span>
+                              </Button>
+                            ) : null}
+                            {canWriteSubscriptions ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  const firstAlloc = sub.allocations?.[0];
+                                  setAdjustTarget({ sub, traineeName: t.fullName });
+                                  setAdjustAllocationId(firstAlloc?.id ?? '');
+                                  setAdjustRemaining(
+                                    firstAlloc
+                                      ? firstAlloc.remainingSessions
+                                      : sub.remainingSessions,
+                                  );
+                                  setAdjustReason('');
+                                  setAdjustError('');
+                                }}
+                              >
+                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                <span>تعديل الحصص</span>
                               </Button>
                             ) : null}
                             {sub.status === 'ACTIVE' ? (
@@ -1706,6 +1779,147 @@ export default function TraineesPage() {
           </Button>
         </div>
       </Modal>
+
+      {/* Adjust Remaining Sessions Modal */}
+      {(() => {
+        const sub = adjustTarget?.sub;
+        const hasAllocs = Boolean(sub?.allocations && sub.allocations.length > 0);
+        const activeAlloc = hasAllocs
+          ? sub?.allocations?.find((a) => a.id === adjustAllocationId) ??
+            sub?.allocations?.[0]
+          : undefined;
+        const currentRemaining = activeAlloc
+          ? activeAlloc.remainingSessions
+          : (sub?.remainingSessions ?? 0);
+        const delta = adjustRemaining - currentRemaining;
+
+        return (
+          <Modal
+            open={Boolean(adjustTarget)}
+            onClose={() => setAdjustTarget(null)}
+            title={
+              adjustTarget
+                ? `تعديل الحصص المتبقية — ${adjustTarget.traineeName}`
+                : 'تعديل الحصص'
+            }
+            subtitle="زيادة أو إنقاص عدد الحصص المتبقية في الاشتراك"
+            maxWidth="max-w-md"
+          >
+            {sub ? (
+              <div className="space-y-4">
+                {adjustError ? (
+                  <div className="rounded-xl border border-rose-800 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">
+                    {adjustError}
+                  </div>
+                ) : null}
+
+                {hasAllocs && sub.allocations ? (
+                  <Field label="اختر الكابتن (الاشتراك المقسم)">
+                    <Select
+                      value={activeAlloc?.id ?? ''}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setAdjustAllocationId(nextId);
+                        const found = sub.allocations?.find(
+                          (a) => a.id === nextId,
+                        );
+                        if (found) setAdjustRemaining(found.remainingSessions);
+                      }}
+                    >
+                      {sub.allocations.map((al) => (
+                        <option key={al.id} value={al.id}>
+                          {al.coach.nameAr} (المتبقي حالياً:{' '}
+                          {al.remainingSessions}/{al.allocatedSessions})
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                ) : null}
+
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between text-xs text-zinc-400">
+                    <span>الحصص المتبقية الحالية</span>
+                    <span className="font-bold text-white">
+                      {currentRemaining} حصة
+                    </span>
+                  </div>
+
+                  <Field label="العدد الجديد للحصص المتبقية">
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={adjustRemaining <= 0}
+                        onClick={() =>
+                          setAdjustRemaining((v) => Math.max(0, v - 1))
+                        }
+                      >
+                        <Minus className="h-4 w-4" />
+                      </Button>
+                      <Input
+                        type="number"
+                        min={0}
+                        className="text-center font-bold text-base"
+                        value={adjustRemaining}
+                        onChange={(e) =>
+                          setAdjustRemaining(
+                            Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                          )
+                        }
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setAdjustRemaining((v) => v + 1)}
+                      >
+                        <Plus className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </Field>
+
+                  <div className="flex items-center justify-between text-xs pt-1 border-t border-zinc-800/80">
+                    <span className="text-zinc-400">الفرق:</span>
+                    {delta === 0 ? (
+                      <span className="text-zinc-500">لا يوجد تغيير</span>
+                    ) : delta > 0 ? (
+                      <Badge tone="success">+{delta} حصة</Badge>
+                    ) : (
+                      <Badge tone="danger">{delta} حصة</Badge>
+                    )}
+                  </div>
+                </div>
+
+                <Field label="سبب التعديل (اختياري)">
+                  <Input
+                    placeholder="مثال: تصحيح حضور مسجل بالخطأ..."
+                    value={adjustReason}
+                    onChange={(e) => setAdjustReason(e.target.value)}
+                  />
+                </Field>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+                  <Button
+                    variant="ghost"
+                    onClick={() => setAdjustTarget(null)}
+                  >
+                    إلغاء
+                  </Button>
+                  <Button
+                    disabled={adjustSessionsMutation.isPending || delta === 0}
+                    onClick={() => adjustSessionsMutation.mutate()}
+                  >
+                    {adjustSessionsMutation.isPending
+                      ? 'جاري الحفظ...'
+                      : 'حفظ التعديل'}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </Modal>
+        );
+      })()}
     </DashboardShell>
   );
 }
