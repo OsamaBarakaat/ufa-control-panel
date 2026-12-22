@@ -15,6 +15,7 @@ import {
   Printer,
   Search,
   Trash2,
+  Undo2,
   User,
 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
@@ -90,6 +91,16 @@ interface SettlementData {
     academyShareAmount: number;
     trainee: { fullName: string };
   }>;
+  settlements?: Array<{
+    id: string;
+    settledAt: string;
+    totalPaidToCoach: number | string;
+    commissionTotal: number | string;
+    salaryTotal: number | string;
+    paymentsCount: number;
+    sessionsCount?: number;
+    notes?: string | null;
+  }>;
 }
 
 const COMP_LABELS: Record<CoachCompensationType, string> = {
@@ -128,6 +139,11 @@ export default function CoachesPage() {
   const [coachSearch, setCoachSearch] = useState('');
   const [coachPage, setCoachPage] = useState(1);
   const [settlementPage, setSettlementPage] = useState(1);
+  const [undoSettlementTarget, setUndoSettlementTarget] = useState<{
+    id: string;
+    settledAt: string;
+    totalPaidToCoach: number | string;
+  } | null>(null);
 
   const { data: coachesData, isLoading } = useQuery({
     queryKey: ['coaches', coachPage, coachSearch],
@@ -229,6 +245,7 @@ export default function CoachesPage() {
       setCoachPassword('');
       setCoachError('');
       qc.invalidateQueries({ queryKey: ['coaches'] });
+      qc.invalidateQueries({ queryKey: ['coach-settlement'] });
     },
     onError: (err: unknown) => {
       const msg =
@@ -252,6 +269,20 @@ export default function CoachesPage() {
       });
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['coaches'] });
+      qc.invalidateQueries({ queryKey: ['coach-settlement', selectedCoachId] });
+    },
+  });
+
+  const undoSettlementMutation = useMutation({
+    mutationFn: async (settlementId: string) => {
+      if (!selectedCoachId) return;
+      await apiClient.delete(
+        `/coaches/${selectedCoachId}/settlements/${settlementId}`,
+      );
+    },
+    onSuccess: () => {
+      setUndoSettlementTarget(null);
       qc.invalidateQueries({ queryKey: ['coaches'] });
       qc.invalidateQueries({ queryKey: ['coach-settlement', selectedCoachId] });
     },
@@ -1033,9 +1064,78 @@ export default function CoachesPage() {
               totalItems={settlement.payments.length}
               onPageChange={setSettlementPage}
             />
+
+            {settlement.settlements && settlement.settlements.length > 0 ? (
+              <div className="mt-5 pt-4 border-t border-zinc-800 space-y-2.5">
+                <h3 className="text-xs font-bold text-zinc-300">
+                  سجل التسويات السابقة (يمكن التراجع عن التسوية لإرجاع المستحقات كمعلقة)
+                </h3>
+                <div className="space-y-2 max-h-56 overflow-y-auto">
+                  {settlement.settlements.map((st) => (
+                    <div
+                      key={st.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-white">
+                            {formatEgp(st.totalPaidToCoach)}
+                          </span>
+                          <Badge tone="info">
+                            {st.paymentsCount} دفعة
+                          </Badge>
+                          {(st.sessionsCount ?? 0) > 0 ? (
+                            <Badge tone="success">
+                              {st.sessionsCount} سيشن
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <p className="text-zinc-400">
+                          {formatDateAr(st.settledAt)}
+                          {st.notes ? ` • ${st.notes}` : ''}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-rose-900/70 text-rose-300 hover:bg-rose-950/60"
+                        onClick={() =>
+                          setUndoSettlementTarget({
+                            id: st.id,
+                            settledAt: st.settledAt,
+                            totalPaidToCoach: st.totalPaidToCoach,
+                          })
+                        }
+                      >
+                        <Undo2 className="h-3.5 w-3.5" />
+                        <span>تراجع (Undo)</span>
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
       </Modal>
+
+      <ConfirmModal
+        open={Boolean(undoSettlementTarget)}
+        title="تأكيد التراجع عن التسوية"
+        message={
+          undoSettlementTarget
+            ? `هل تريد إلغاء التسوية بتاريخ ${formatDateAr(undoSettlementTarget.settledAt)} بمبلغ ${formatEgp(undoSettlementTarget.totalPaidToCoach)}؟ سيتم إرجاع كل الدفعات/السيشنات المرتبطة بها إلى حالة "معلق" (غير مسوّاة).`
+            : ''
+        }
+        confirmLabel="نعم، تراجع عن التسوية"
+        loading={undoSettlementMutation.isPending}
+        onClose={() => setUndoSettlementTarget(null)}
+        onConfirm={() => {
+          if (undoSettlementTarget) {
+            undoSettlementMutation.mutate(undoSettlementTarget.id);
+          }
+        }}
+      />
 
       {/* Add / Edit Coach Modal */}
       <Modal
