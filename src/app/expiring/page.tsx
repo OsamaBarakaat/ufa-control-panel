@@ -29,8 +29,8 @@ interface ExpiringSub {
     id: string;
     code: string;
     fullName: string;
-    phone: string;
-    whatsappPhone?: string;
+    phone?: string | null;
+    whatsappPhone?: string | null;
   };
   coach?: { nameAr: string } | null;
 }
@@ -39,13 +39,15 @@ interface TraineeRow {
   id: string;
   code: string;
   fullName: string;
-  phone: string;
-  whatsappPhone?: string;
+  phone?: string | null;
+  whatsappPhone?: string | null;
   coach?: { nameAr: string } | null;
 }
 
-function buildCustomWaUrl(phone: string, message: string) {
+function buildCustomWaUrl(phone: string | null | undefined, message: string) {
+  if (!phone) return '';
   let clean = phone.replace(/[^\d]/g, '');
+  if (!clean) return '';
   if (clean.startsWith('0')) clean = `2${clean}`;
   if (!clean.startsWith('20') && clean.length === 10) clean = `20${clean}`;
   return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
@@ -199,7 +201,10 @@ export default function ExpiringPage() {
       return;
     }
     const text = template.replaceAll('{name}', recipient.name);
-    window.open(buildCustomWaUrl(recipient.phone, text), '_blank', 'noopener,noreferrer');
+    const url = buildCustomWaUrl(recipient.phone, text);
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
     if (queueIndex + 1 < selectedRecipients.length) {
       setQueueIndex(queueIndex + 1);
     } else {
@@ -392,18 +397,22 @@ export default function ExpiringPage() {
                         {item.badge2 ? <Badge tone="danger">{item.badge2}</Badge> : null}
                       </div>
                       <p className="text-xs text-zinc-400">
-                        {item.phone} •{' '}
+                        {item.phone || 'بدون رقم هاتف'} •{' '}
                         {item.coachName ? `كابتن ${item.coachName}` : 'أكاديمية مباشر'}
                       </p>
                     </div>
                   </button>
 
-                  <a href={waUrl} target="_blank" rel="noopener noreferrer">
-                    <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                      <MessageCircle className="h-4 w-4" />
-                      <span>إرسال فردي</span>
-                    </Button>
-                  </a>
+                  {waUrl ? (
+                    <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                      <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                        <MessageCircle className="h-4 w-4" />
+                        <span>إرسال فردي</span>
+                      </Button>
+                    </a>
+                  ) : (
+                    <Badge tone="warning">لا يوجد رقم</Badge>
+                  )}
                 </div>
               );
             })}
