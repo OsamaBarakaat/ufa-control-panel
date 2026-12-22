@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -109,16 +109,23 @@ function formatCairoTime(dateStr: string): string {
 
 export default function AttendanceHistoryPage() {
   const { disciplines, labelOf: disciplineLabel } = useDisciplines(true);
-  const initialMonth = useMemo(() => getCairoMonthBounds(0), []);
 
   const [mode, setMode] = useState<'RANGE' | 'SINGLE'>('RANGE');
-  const [fromDate, setFromDate] = useState(initialMonth.from);
-  const [toDate, setToDate] = useState(initialMonth.to);
-  const [singleDate, setSingleDate] = useState(() => getCairoTodayYmd());
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [singleDate, setSingleDate] = useState('');
   const [search, setSearch] = useState('');
   const [coachId, setCoachId] = useState('');
   const [discipline, setDiscipline] = useState('');
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const monthBounds = getCairoMonthBounds(0);
+    const today = getCairoTodayYmd();
+    setFromDate((prev) => prev || monthBounds.from);
+    setToDate((prev) => prev || monthBounds.to);
+    setSingleDate((prev) => prev || today);
+  }, []);
 
   const effectiveFrom = mode === 'SINGLE' ? singleDate : fromDate;
   const effectiveTo = mode === 'SINGLE' ? singleDate : toDate;
@@ -155,6 +162,7 @@ export default function AttendanceHistoryPage() {
       });
       return data;
     },
+    enabled: Boolean(effectiveFrom && effectiveTo),
     placeholderData: (prev) => prev,
   });
 
